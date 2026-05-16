@@ -261,6 +261,63 @@
     ).join("");
   };
 
+  function statusBadge(status) {
+    const cls = status === "PROMOTED" ? "green" : status === "EXPIRED" ? "" : "amber";
+    const label = status === "PROMOTED" ? "PROMOTED" : status === "EXPIRED" ? "EXPIRED" : "ACTIVE";
+    return `<span class="badge ${cls}">${label}</span>`;
+  }
+
+  PMBot.renderWatchlistActive = function (data) {
+    const tbody = document.getElementById("tbl-watchlist-active");
+    if (!tbody) return;
+    if (!data.length) { tbody.innerHTML = emptyRow(13, "No active watchlist signals."); }
+    else {
+      tbody.innerHTML = data.map((s) =>
+        `<tr><td>${statusBadge(s.status)}</td>
+         <td class="q" title="${escapeAttr(s.market_title)}">${escapeHtml(s.market_title)}</td>
+         <td><span class="badge">${s.platform}</span></td>
+         <td><span class="badge ${s.side === 'YES' ? 'green' : 'red'}">${s.side}</span></td>
+         <td class="num">${fmt(s.market_probability, 3)}</td>
+         <td class="num">${fmt(s.estimated_probability, 3)}</td>
+         <td class="num">${fmt(s.edge, 3)}</td>
+         <td class="num">${fmt(s.confidence, 2)}</td>
+         <td>${escapeHtml(s.bullish_summary || "")}</td>
+         <td>${escapeHtml(s.bearish_summary || "")}</td>
+         <td class="muted">${escapeHtml(s.skip_reason || "")}</td>
+         <td>${fmtDate(s.created_at)}</td>
+         <td>${fmtDate(s.expires_at)}</td></tr>`
+      ).join("");
+    }
+    // Stat cards
+    const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setText("w-active", data.length);
+    const topEdge = data[0] ? fmt(data[0].edge, 3) : "—";
+    setText("w-top-edge", topEdge);
+  };
+
+  PMBot.renderWatchlistAll = function (data) {
+    const tbody = document.getElementById("tbl-watchlist-all");
+    if (!tbody) return;
+    if (!data.length) { tbody.innerHTML = emptyRow(9, "No watchlist signals yet."); return; }
+    tbody.innerHTML = data.slice(0, 100).map((s) =>
+      `<tr><td>${statusBadge(s.status)}</td>
+       <td class="q" title="${escapeAttr(s.market_title)}">${escapeHtml(s.market_title)}</td>
+       <td><span class="badge">${s.platform}</span></td>
+       <td><span class="badge ${s.side === 'YES' ? 'green' : 'red'}">${s.side}</span></td>
+       <td class="num">${fmt(s.edge, 3)}</td>
+       <td class="num">${fmt(s.confidence, 2)}</td>
+       <td>${s.promoted_to_trade ? `<a href="/positions">trade #${s.paper_trade_id}</a>` : "—"}</td>
+       <td>${fmtDate(s.created_at)}</td>
+       <td>${fmtDate(s.expires_at)}</td></tr>`
+    ).join("");
+    // Counts
+    const promoted = data.filter((s) => s.promoted_to_trade).length;
+    const expired = data.filter((s) => s.status === "EXPIRED").length;
+    const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setText("w-promoted", promoted);
+    setText("w-expired", expired);
+  };
+
   PMBot.renderMetrics = function (d) {
     const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
     set("m-win", fmtPct(d.win_rate));

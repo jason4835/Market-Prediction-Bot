@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -50,9 +50,43 @@ def session_scope() -> Iterator[Session]:
         db.close()
 
 
+_PENDING_COLUMNS: list[tuple[str, str, str]] = [
+    # (table, column, sql type with default)
+    ("settings", "watchlist_min_edge", "DOUBLE PRECISION NOT NULL DEFAULT 0.015"),
+    ("settings", "watchlist_confidence_threshold", "DOUBLE PRECISION NOT NULL DEFAULT 0.45"),
+    ("settings", "watchlist_expiration_hours", "INTEGER NOT NULL DEFAULT 24"),
+]
+
+
+def _add_columns_if_missing() -> None:
+    """Idempotent column-adds for existing databases.
+
+    Base.metadata.create_all only creates *missing* tables; it does not add new
+    columns to existing ones. For an MVP without Alembic, run ALTER TABLE per
+    new column and ignore "already exists" errors.
+    """
+    sqlite = get_settings().is_sqlite
+    with engine.begin() as conn:
+        for table, column, decl in _PENDING_COLUMNS:
+            type_decl = decl
+            if sqlite:
+                # SQLite uses REAL not DOUBLE PRECISION
+                type_decl = type_decl.replace("DOUBLE PRECISION", "REAL")
+            try:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {type_decl}"))
+                log.info("Migrated: added %s.%s", table, column)
+            except Exception as exc:
+                # column already exists (or table doesn't yet) — both fine
+                msg = str(exc).lower()
+                if "already exists" in msg or "duplicate column" in msg:
+                    continue
+                log.debug("Skipped ALTER for %s.%s: %s", table, column, exc)
+
+
 def init_db() -> None:
     settings = get_settings()
     Base.metadata.create_all(bind=engine)
+    _add_columns_if_missing()
 
     with session_scope() as db:
         # Seed paper account

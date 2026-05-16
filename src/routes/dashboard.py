@@ -42,6 +42,11 @@ def research(request: Request, user: User = Depends(require_user_html)):
     return templates.TemplateResponse(request, "research.html", _ctx(user, active="research"))
 
 
+@router.get("/watchlist", response_class=HTMLResponse)
+def watchlist(request: Request, user: User = Depends(require_user_html)):
+    return templates.TemplateResponse(request, "watchlist.html", _ctx(user, active="watchlist"))
+
+
 @router.get("/metrics", response_class=HTMLResponse)
 def metrics(request: Request, user: User = Depends(require_user_html)):
     return templates.TemplateResponse(request, "metrics.html", _ctx(user, active="metrics"))

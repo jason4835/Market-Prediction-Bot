@@ -17,6 +17,7 @@ from src.models import (
     PaperTrade,
     Prediction,
     ResearchBrief,
+    WatchlistSignal,
 )
 from src.paper_trading.performance_metrics import (
     brier_score,
@@ -186,6 +187,63 @@ def api_metrics(db: Session = Depends(get_session)):
     }
 
 
+def _signal_dict(s: WatchlistSignal) -> dict:
+    return {
+        "id": s.id,
+        "market_id": s.market_id,
+        "market_title": s.market_title,
+        "platform": s.platform,
+        "side": s.side,
+        "market_probability": s.market_probability,
+        "estimated_probability": s.estimated_probability,
+        "edge": s.edge,
+        "confidence": s.confidence,
+        "bullish_summary": s.bullish_summary,
+        "bearish_summary": s.bearish_summary,
+        "reasoning_summary": s.reasoning_summary,
+        "skip_reason": s.skip_reason,
+        "status": s.status,
+        "promoted_to_trade": s.promoted_to_trade,
+        "paper_trade_id": s.paper_trade_id,
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+        "expires_at": s.expires_at.isoformat() if s.expires_at else None,
+    }
+
+
+@router.get("/watchlist")
+def api_watchlist(limit: int = 200, db: Session = Depends(get_session)):
+    rows = list(
+        db.scalars(select(WatchlistSignal).order_by(desc(WatchlistSignal.created_at)).limit(limit)).all()
+    )
+    return [_signal_dict(s) for s in rows]
+
+
+@router.get("/watchlist/active")
+def api_watchlist_active(limit: int = 200, db: Session = Depends(get_session)):
+    rows = list(
+        db.scalars(
+            select(WatchlistSignal)
+            .where(WatchlistSignal.status == "ACTIVE")
+            .order_by(desc(WatchlistSignal.edge))
+            .limit(limit)
+        ).all()
+    )
+    return [_signal_dict(s) for s in rows]
+
+
+@router.get("/watchlist/expired")
+def api_watchlist_expired(limit: int = 200, db: Session = Depends(get_session)):
+    rows = list(
+        db.scalars(
+            select(WatchlistSignal)
+            .where(WatchlistSignal.status == "EXPIRED")
+            .order_by(desc(WatchlistSignal.expires_at))
+            .limit(limit)
+        ).all()
+    )
+    return [_signal_dict(s) for s in rows]
+
+
 # ---------- controls ----------
 
 
@@ -268,6 +326,9 @@ def get_settings_route(db: Session = Depends(get_session)):
         "max_concurrent_positions": row.max_concurrent_positions,
         "daily_loss_limit_pct": row.daily_loss_limit_pct,
         "max_drawdown_pct": row.max_drawdown_pct,
+        "watchlist_min_edge": row.watchlist_min_edge,
+        "watchlist_confidence_threshold": row.watchlist_confidence_threshold,
+        "watchlist_expiration_hours": row.watchlist_expiration_hours,
         "bot_paused": row.bot_paused,
     }
 
@@ -288,6 +349,9 @@ def post_settings(payload: dict = Body(...), db: Session = Depends(get_session))
         "max_concurrent_positions": int,
         "daily_loss_limit_pct": float,
         "max_drawdown_pct": float,
+        "watchlist_min_edge": float,
+        "watchlist_confidence_threshold": float,
+        "watchlist_expiration_hours": int,
         "bot_paused": bool,
     }
     for key, caster in editable.items():

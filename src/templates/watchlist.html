@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Watchlist · PMBot{% endblock %}
+{% block content %}
+<h1>Watchlist signals</h1>
+<p class="muted">
+  Markets that did NOT meet trade thresholds but still cleared the softer watchlist
+  thresholds. Informational only — these never become paper trades automatically.
+  Tunable on the <a href="/settings">Settings</a> page.
+</p>
+
+<div class="cards">
+  <div class="card"><div class="label">Active</div><div class="value" id="w-active">—</div></div>
+  <div class="card"><div class="label">Promoted to trade</div><div class="value" id="w-promoted">—</div></div>
+  <div class="card"><div class="label">Expired</div><div class="value" id="w-expired">—</div></div>
+  <div class="card"><div class="label">Strongest active edge</div><div class="value" id="w-top-edge">—</div></div>
+</div>
+
+<section>
+  <h2>Active signals <span class="muted" style="font-size:13px;">(sorted by edge desc)</span></h2>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Status</th><th>Market</th><th>Platform</th><th>Side</th>
+      <th class="num">Mkt p</th><th class="num">Est p</th><th class="num">Edge</th><th class="num">Conf</th>
+      <th>Bull case</th><th>Bear case</th><th>Skip reason</th>
+      <th>Created</th><th>Expires</th>
+    </tr></thead><tbody id="tbl-watchlist-active"></tbody></table>
+  </div>
+</section>
+
+<section>
+  <h2>All signals (recent)</h2>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Status</th><th>Market</th><th>Platform</th><th>Side</th>
+      <th class="num">Edge</th><th class="num">Conf</th>
+      <th>Promoted</th><th>Created</th><th>Expires</th>
+    </tr></thead><tbody id="tbl-watchlist-all"></tbody></table>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  PMBot.pollEndpoint("/api/watchlist/active", PMBot.renderWatchlistActive, 5000);
+  PMBot.pollEndpoint("/api/watchlist", PMBot.renderWatchlistAll, 10000);
+</script>
+{% endblock %}

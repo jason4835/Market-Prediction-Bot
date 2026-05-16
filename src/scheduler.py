@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src.config import get_settings
 from src.database import session_scope
-from src.models import BotSettings, Market, ResearchBrief
+from src.models import BotSettings, Market, PaperTrade, ResearchBrief, WatchlistSignal
 from src.paper_trading.paper_trade_engine import mark_to_market, open_trade, settle_expired
 from src.paper_trading.performance_metrics import snapshot_performance
-from src.prediction.edge_calculator import is_tradeable
+from src.prediction.edge_calculator import is_tradeable, pick_side, signed_edge_for_side
 from src.prediction.probability_estimator import estimate
 from src.research.brief_generator import generate_brief
 from src.risk.validate_risk import RiskDecision, kill_switch_active, validate_and_size
@@ -150,14 +150,110 @@ def run_prediction_step(max_markets: Optional[int] = None) -> int:
 
                 decision: RiskDecision = validate_and_size(db, pred, market)
                 if decision.approved:
-                    open_trade(db, market, pred, decision)
+                    trade = open_trade(db, market, pred, decision)
                     log.info("Trade opened: %s", decision.reason)
+                    _maybe_promote_watchlist(db, market.id, trade.id)
                 else:
-                    log.info("Trade skipped: %s", decision.reason)
+                    log.info(
+                        "Trade SKIPPED for market %s (%s): %s",
+                        market.id, market.source, decision.reason,
+                    )
+                    _maybe_create_watchlist_signal(db, market, pred, decision.reason)
                 count += 1
             except Exception as exc:
                 log.exception("Prediction failed for market %s: %s", market.id, exc)
     return count
+
+
+def _get_bot_settings(db) -> BotSettings:
+    row = db.scalar(select(BotSettings).limit(1))
+    if row is None:
+        row = BotSettings()
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    return row
+
+
+def _maybe_create_watchlist_signal(db, market: Market, pred: Prediction, skip_reason: str) -> None:
+    """Add a watchlist signal if it meets softer thresholds.
+
+    Watchlist signals are informational ONLY and never become paper trades
+    automatically.
+    """
+    bot = _get_bot_settings(db)
+    side = pick_side(pred.estimated_probability, market.yes_price)
+    edge = signed_edge_for_side(pred.estimated_probability, market.yes_price, side)
+
+    if edge < bot.watchlist_min_edge or pred.confidence < bot.watchlist_confidence_threshold:
+        return
+
+    now = datetime.utcnow()
+    expires = now + timedelta(hours=max(1, bot.watchlist_expiration_hours))
+    signal = WatchlistSignal(
+        market_id=market.id,
+        market_title=market.question,
+        platform=market.source,
+        side=side,
+        market_probability=market.yes_price,
+        estimated_probability=pred.estimated_probability,
+        edge=edge,
+        confidence=pred.confidence,
+        bullish_summary=pred.bull_case or "",
+        bearish_summary=pred.bear_case or "",
+        reasoning_summary=pred.reasoning_summary or "",
+        skip_reason=skip_reason,
+        created_at=now,
+        expires_at=expires,
+        status="ACTIVE",
+        promoted_to_trade=False,
+    )
+    db.add(signal)
+    db.commit()
+    log.info(
+        "Added to watchlist instead of paper trade. market=%s side=%s edge=%.3f conf=%.2f reason=%s",
+        market.id, side, edge, pred.confidence, skip_reason,
+    )
+
+
+def _maybe_promote_watchlist(db, market_id: int, paper_trade_id: int) -> None:
+    """When a trade opens, mark any active watchlist signals for that market as promoted."""
+    rows = list(
+        db.scalars(
+            select(WatchlistSignal).where(
+                WatchlistSignal.market_id == market_id,
+                WatchlistSignal.status == "ACTIVE",
+                WatchlistSignal.promoted_to_trade.is_(False),
+            )
+        ).all()
+    )
+    if not rows:
+        return
+    for sig in rows:
+        sig.promoted_to_trade = True
+        sig.paper_trade_id = paper_trade_id
+        sig.status = "PROMOTED"
+        db.add(sig)
+    db.commit()
+    log.info("Promoted %d watchlist signal(s) for market %s to trade %s", len(rows), market_id, paper_trade_id)
+
+
+def expire_watchlist_signals() -> int:
+    """Mark expired active signals as EXPIRED. Called from the full cycle."""
+    now = datetime.utcnow()
+    with session_scope() as db:
+        result = db.execute(
+            update(WatchlistSignal)
+            .where(
+                WatchlistSignal.status == "ACTIVE",
+                WatchlistSignal.expires_at <= now,
+            )
+            .values(status="EXPIRED")
+        )
+        n = result.rowcount or 0
+    if n:
+        log.info("Expired %d watchlist signal(s)", n)
+    return n
 
 
 def run_full_cycle() -> None:
@@ -186,6 +282,7 @@ def run_full_cycle() -> None:
             _state["last_error"] = f"prediction: {exc}"
 
         try:
+            expire_watchlist_signals()
             with session_scope() as db:
                 settle_expired(db)
                 mark_to_market(db)

@@ -152,5 +152,33 @@ class BotSettings(Base):
     daily_loss_limit_pct: Mapped[float] = mapped_column(Float, default=0.15, nullable=False)
     max_drawdown_pct: Mapped[float] = mapped_column(Float, default=0.08, nullable=False)
 
+    # Watchlist thresholds (softer than trade thresholds; informational only)
+    watchlist_min_edge: Mapped[float] = mapped_column(Float, default=0.015, nullable=False)
+    watchlist_confidence_threshold: Mapped[float] = mapped_column(Float, default=0.45, nullable=False)
+    watchlist_expiration_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
+
     last_cycle_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     api_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)  # placeholder
+
+
+class WatchlistSignal(Base):
+    __tablename__ = "watchlist_signals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    market_title: Mapped[str] = mapped_column(Text, nullable=False)
+    platform: Mapped[str] = mapped_column(String(32), nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)  # YES / NO
+    market_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    estimated_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    edge: Mapped[float] = mapped_column(Float, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    bullish_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    bearish_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    reasoning_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    skip_reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE", nullable=False, index=True)
+    promoted_to_trade: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    paper_trade_id: Mapped[Optional[int]] = mapped_column(ForeignKey("paper_trades.id"), nullable=True)
