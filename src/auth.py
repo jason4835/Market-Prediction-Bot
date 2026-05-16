@@ -27,11 +27,6 @@ def verify_password(pw: str, hashed: str) -> bool:
         return False
 
 
-class RegisterForm(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-
-
 class LoginForm(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
