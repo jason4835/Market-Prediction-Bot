@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Metrics · PMBot{% endblock %}
+{% block content %}
+<h1>Performance metrics</h1>
+<div class="cards">
+  <div class="card"><div class="label">Win rate</div><div class="value" id="m-win">—</div></div>
+  <div class="card"><div class="label">Brier score</div><div class="value" id="m-brier">—</div></div>
+  <div class="card"><div class="label">Profit factor</div><div class="value" id="m-pf">—</div></div>
+  <div class="card"><div class="label">Sharpe</div><div class="value" id="m-sharpe">—</div></div>
+  <div class="card"><div class="label">Closed trades</div><div class="value" id="m-n">—</div></div>
+</div>
+<section>
+  <h2>Cumulative P/L</h2>
+  <canvas id="pnl-chart" height="120"></canvas>
+</section>
+<section>
+  <h2>Calibration</h2>
+  <table class="data"><thead><tr>
+    <th>Bin</th><th>Predicted</th><th>Actual</th><th>n</th>
+  </tr></thead><tbody id="tbl-calibration"></tbody></table>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  PMBot.pollEndpoint("/api/metrics", PMBot.renderMetrics, 10000);
+</script>
+{% endblock %}

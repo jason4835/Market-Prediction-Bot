@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Settings · PMBot{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<p class="muted">All values are bot-side and survive restarts. They override the matching env defaults.</p>
+<form id="settings-form" class="settings-form">
+  <label>Scan interval (minutes) <input type="number" name="scan_interval_minutes" min="1" /></label>
+  <label>Max markets to research <input type="number" name="max_markets_to_research" min="1" /></label>
+  <label>Min edge <input type="number" step="0.001" name="min_edge" /></label>
+  <label>Min confidence <input type="number" step="0.01" name="min_confidence" /></label>
+  <label>Starting balance <input type="number" step="0.01" name="starting_balance" /></label>
+  <label>Max position % <input type="number" step="0.001" name="max_position_pct" /></label>
+  <label>Max total exposure % <input type="number" step="0.001" name="max_total_exposure_pct" /></label>
+  <label>Max concurrent positions <input type="number" min="1" name="max_concurrent_positions" /></label>
+  <label>Daily loss limit % <input type="number" step="0.001" name="daily_loss_limit_pct" /></label>
+  <label>Max drawdown % <input type="number" step="0.001" name="max_drawdown_pct" /></label>
+  <button type="submit" class="btn primary">Save</button>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  PMBot.bindSettingsForm("#settings-form");
+</script>
+{% endblock %}

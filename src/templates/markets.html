@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Markets · PMBot{% endblock %}
+{% block content %}
+<h1>Markets</h1>
+<div class="controls">
+  <button class="btn" data-action="/api/run-scan">Run scan</button>
+</div>
+<table class="data"><thead><tr>
+  <th>Platform</th><th>Question</th><th>YES</th><th>NO</th><th>Volume</th><th>Liquidity</th><th>Spread</th><th>Score</th><th>Expires</th>
+</tr></thead><tbody id="tbl-markets-full"></tbody></table>
+{% endblock %}
+{% block scripts %}
+<script>
+  PMBot.bindControls();
+  PMBot.pollEndpoint("/api/markets", PMBot.renderMarketsFull, 5000);
+</script>
+{% endblock %}

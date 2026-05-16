@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Prediction Bot{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="dark">
+  {% if user %}
+  <nav class="topnav">
+    <div class="brand">PMBot</div>
+    <a href="/" class="{{ 'active' if active == 'overview' }}">Overview</a>
+    <a href="/markets" class="{{ 'active' if active == 'markets' }}">Markets</a>
+    <a href="/positions" class="{{ 'active' if active == 'positions' }}">Positions</a>
+    <a href="/predictions" class="{{ 'active' if active == 'predictions' }}">Predictions</a>
+    <a href="/research" class="{{ 'active' if active == 'research' }}">Research</a>
+    <a href="/metrics" class="{{ 'active' if active == 'metrics' }}">Metrics</a>
+    <a href="/settings" class="{{ 'active' if active == 'settings' }}">Settings</a>
+    <span class="spacer"></span>
+    <span class="user-email">{{ user.email }}</span>
+    <a href="/logout" class="muted">Logout</a>
+  </nav>
+  {% endif %}
+
+  <main class="container">
+    <div id="flash" class="flash" hidden></div>
+    {% block content %}{% endblock %}
+  </main>
+
+  <script src="/static/app.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Register · PMBot{% endblock %}
+{% block content %}
+<div class="auth-card">
+  <h1>Create account</h1>
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+  <form method="post" action="/register">
+    <label>Email<input type="email" name="email" required autofocus /></label>
+    <label>Password (min 8 chars)<input type="password" name="password" minlength="8" required /></label>
+    <button type="submit" class="btn primary">Register</button>
+  </form>
+  <p class="muted">Already have an account? <a href="/login">Log in</a></p>
+</div>
+{% endblock %}

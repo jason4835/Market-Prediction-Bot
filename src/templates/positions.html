@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Positions · PMBot{% endblock %}
+{% block content %}
+<h1>Positions</h1>
+
+<h2>Open</h2>
+<table class="data"><thead><tr>
+  <th>Market</th><th>Platform</th><th>Side</th><th>Entry</th><th>Current</th>
+  <th>Est p</th><th>Mkt p</th><th>Edge</th><th>Conf</th><th>Size</th>
+  <th>Unrealized</th><th>Realized</th><th>Status</th><th>Opened</th><th>Closed</th>
+</tr></thead><tbody id="tbl-open"></tbody></table>
+
+<h2>Closed</h2>
+<table class="data"><thead><tr>
+  <th>Market</th><th>Platform</th><th>Side</th><th>Entry</th><th>Exit</th>
+  <th>Est p</th><th>Mkt p</th><th>Edge</th><th>Conf</th><th>Size</th>
+  <th>Unrealized</th><th>Realized</th><th>Status</th><th>Opened</th><th>Closed</th>
+</tr></thead><tbody id="tbl-closed"></tbody></table>
+{% endblock %}
+{% block scripts %}
+<script>
+  PMBot.pollEndpoint("/api/positions?status=open", (d) => PMBot.renderPositions(d, "#tbl-open"), 5000);
+  PMBot.pollEndpoint("/api/positions?status=closed", (d) => PMBot.renderPositions(d, "#tbl-closed"), 5000);
+</script>
+{% endblock %}

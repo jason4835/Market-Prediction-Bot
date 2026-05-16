@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Research · PMBot{% endblock %}
+{% block content %}
+<h1>Research</h1>
+<div class="controls">
+  <button class="btn" data-action="/api/run-research">Run research</button>
+</div>
+<div id="research-list"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  PMBot.bindControls();
+  PMBot.pollEndpoint("/api/research", PMBot.renderResearch, 10000);
+</script>
+{% endblock %}

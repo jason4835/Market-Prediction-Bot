@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class Market(Base):
+    __tablename__ = "markets"
+    __table_args__ = (UniqueConstraint("source", "external_id", name="uq_market_source_external"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    external_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    yes_price: Mapped[float] = mapped_column(Float, nullable=False)
+    no_price: Mapped[float] = mapped_column(Float, nullable=False)
+    volume: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    liquidity: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    spread: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    opportunity_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class ResearchBrief(Base):
+    __tablename__ = "research_briefs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    bull_narrative: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    bear_narrative: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    sources_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+    market: Mapped[Market] = relationship("Market")
+
+
+class Prediction(Base):
+    __tablename__ = "predictions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    brief_id: Mapped[Optional[int]] = mapped_column(ForeignKey("research_briefs.id"), nullable=True)
+    estimated_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    reasoning_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    bull_case: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    bear_case: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    uncertainties_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    model: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+    market: Mapped[Market] = relationship("Market")
+
+
+class PaperTrade(Base):
+    __tablename__ = "paper_trades"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    prediction_id: Mapped[Optional[int]] = mapped_column(ForeignKey("predictions.id"), nullable=True)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)  # YES / NO
+    entry_price: Mapped[float] = mapped_column(Float, nullable=False)
+    current_price: Mapped[float] = mapped_column(Float, nullable=False)
+    exit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    estimated_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    market_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    edge: Mapped[float] = mapped_column(Float, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    size: Mapped[float] = mapped_column(Float, nullable=False)  # dollars committed
+    unrealized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="OPEN", nullable=False, index=True)
+    opened_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    market: Mapped[Market] = relationship("Market")
+
+
+class PaperAccount(Base):
+    __tablename__ = "paper_account"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    starting_balance: Mapped[float] = mapped_column(Float, nullable=False)
+    current_balance: Mapped[float] = mapped_column(Float, nullable=False)
+    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    unrealized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    daily_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    peak_balance: Mapped[float] = mapped_column(Float, nullable=False)
+    max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    last_updated: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class PerformanceSnapshot(Base):
+    __tablename__ = "performance_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    balance: Mapped[float] = mapped_column(Float, nullable=False)
+    win_rate: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    brier_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    profit_factor: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    sharpe: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    open_positions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_exposure: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+
+class BotSettings(Base):
+    __tablename__ = "settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bot_paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    scan_interval_minutes: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    max_markets_to_research: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    min_edge: Mapped[float] = mapped_column(Float, default=0.04, nullable=False)
+    min_confidence: Mapped[float] = mapped_column(Float, default=0.6, nullable=False)
+    starting_balance: Mapped[float] = mapped_column(Float, default=10_000.0, nullable=False)
+    max_position_pct: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
+    max_total_exposure_pct: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    max_concurrent_positions: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    daily_loss_limit_pct: Mapped[float] = mapped_column(Float, default=0.15, nullable=False)
+    max_drawdown_pct: Mapped[float] = mapped_column(Float, default=0.08, nullable=False)
+
+    last_cycle_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    api_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)  # placeholder

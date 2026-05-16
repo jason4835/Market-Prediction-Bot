@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Predictions · PMBot{% endblock %}
+{% block content %}
+<h1>Predictions</h1>
+<div class="controls">
+  <button class="btn" data-action="/api/run-prediction">Run prediction</button>
+</div>
+<table class="data"><thead><tr>
+  <th>Market</th><th>Platform</th><th>Est p</th><th>Mkt p</th><th>Conf</th><th>Bull</th><th>Bear</th><th>Created</th>
+</tr></thead><tbody id="tbl-predictions-full"></tbody></table>
+{% endblock %}
+{% block scripts %}
+<script>
+  PMBot.bindControls();
+  PMBot.pollEndpoint("/api/predictions", PMBot.renderPredictionsFull, 5000);
+</script>
+{% endblock %}

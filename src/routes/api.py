@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy import desc, select
+from sqlalchemy.orm import Session
+
+from src.auth import require_user_api
+from src.database import get_session
+from src.models import (
+    BotSettings,
+    Market,
+    PaperAccount,
+    PaperTrade,
+    Prediction,
+    ResearchBrief,
+)
+from src.paper_trading.performance_metrics import (
+    brier_score,
+    calibration_bins,
+    cumulative_pnl_series,
+    profit_factor,
+    sharpe_ratio,
+    win_rate,
+)
+from src.risk.validate_risk import STOP_FILE
+from src.scheduler import (
+    status as scheduler_status,
+    trigger_cycle,
+    trigger_prediction,
+    trigger_research,
+    trigger_scan,
+)
+
+router = APIRouter(prefix="/api", dependencies=[Depends(require_user_api)])
+
+
+def _market_dict(m: Market) -> dict:
+    return {
+        "id": m.id,
+        "source": m.source,
+        "external_id": m.external_id,
+        "question": m.question,
+        "yes_price": m.yes_price,
+        "no_price": m.no_price,
+        "volume": m.volume,
+        "liquidity": m.liquidity,
+        "spread": m.spread,
+        "opportunity_score": m.opportunity_score,
+        "expires_at": m.expires_at.isoformat() if m.expires_at else None,
+        "fetched_at": m.fetched_at.isoformat() if m.fetched_at else None,
+    }
+
+
+def _trade_dict(t: PaperTrade, market: Optional[Market]) -> dict:
+    return {
+        "id": t.id,
+        "market_id": t.market_id,
+        "market_title": market.question if market else "",
+        "platform": market.source if market else "",
+        "side": t.side,
+        "entry_price": t.entry_price,
+        "current_price": t.current_price,
+        "exit_price": t.exit_price,
+        "estimated_probability": t.estimated_probability,
+        "market_probability": t.market_probability,
+        "edge": t.edge,
+        "confidence": t.confidence,
+        "size": t.size,
+        "unrealized_pnl": t.unrealized_pnl,
+        "realized_pnl": t.realized_pnl,
+        "status": t.status,
+        "opened_at": t.opened_at.isoformat() if t.opened_at else None,
+        "closed_at": t.closed_at.isoformat() if t.closed_at else None,
+    }
+
+
+@router.get("/status")
+def api_status(db: Session = Depends(get_session)):
+    settings_row = db.scalar(select(BotSettings).limit(1))
+    base = scheduler_status()
+    base["paused"] = bool(settings_row and settings_row.bot_paused)
+    return base
+
+
+@router.get("/account")
+def api_account(db: Session = Depends(get_session)):
+    acc = db.scalar(select(PaperAccount).limit(1))
+    if acc is None:
+        raise HTTPException(500, "Paper account not initialized")
+    return {
+        "starting_balance": acc.starting_balance,
+        "current_balance": acc.current_balance,
+        "realized_pnl": acc.realized_pnl,
+        "unrealized_pnl": acc.unrealized_pnl,
+        "daily_pnl": acc.daily_pnl,
+        "peak_balance": acc.peak_balance,
+        "max_drawdown": acc.max_drawdown,
+        "last_updated": acc.last_updated.isoformat() if acc.last_updated else None,
+    }
+
+
+@router.get("/positions")
+def api_positions(status: Optional[str] = None, db: Session = Depends(get_session)):
+    stmt = select(PaperTrade).order_by(desc(PaperTrade.opened_at))
+    if status:
+        stmt = stmt.where(PaperTrade.status == status.upper())
+    trades = list(db.scalars(stmt.limit(200)).all())
+    return [_trade_dict(t, db.get(Market, t.market_id)) for t in trades]
+
+
+@router.get("/markets")
+def api_markets(limit: int = 50, db: Session = Depends(get_session)):
+    rows = list(
+        db.scalars(select(Market).order_by(Market.opportunity_score.desc()).limit(limit)).all()
+    )
+    return [_market_dict(m) for m in rows]
+
+
+@router.get("/predictions")
+def api_predictions(limit: int = 50, db: Session = Depends(get_session)):
+    rows = list(
+        db.scalars(select(Prediction).order_by(Prediction.created_at.desc()).limit(limit)).all()
+    )
+    out = []
+    for p in rows:
+        market = db.get(Market, p.market_id)
+        out.append(
+            {
+                "id": p.id,
+                "market_id": p.market_id,
+                "market_title": market.question if market else "",
+                "platform": market.source if market else "",
+                "estimated_probability": p.estimated_probability,
+                "market_probability": market.yes_price if market else None,
+                "confidence": p.confidence,
+                "reasoning_summary": p.reasoning_summary,
+                "bull_case": p.bull_case,
+                "bear_case": p.bear_case,
+                "uncertainties": json.loads(p.uncertainties_json or "[]"),
+                "model": p.model,
+                "created_at": p.created_at.isoformat() if p.created_at else None,
+            }
+        )
+    return out
+
+
+@router.get("/research")
+def api_research(limit: int = 50, db: Session = Depends(get_session)):
+    rows = list(
+        db.scalars(select(ResearchBrief).order_by(ResearchBrief.created_at.desc()).limit(limit)).all()
+    )
+    out = []
+    for r in rows:
+        market = db.get(Market, r.market_id)
+        out.append(
+            {
+                "id": r.id,
+                "market_id": r.market_id,
+                "market_title": market.question if market else "",
+                "summary": r.summary,
+                "bull_narrative": r.bull_narrative,
+                "bear_narrative": r.bear_narrative,
+                "sources": json.loads(r.sources_json or "[]"),
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+        )
+    return out
+
+
+@router.get("/metrics")
+def api_metrics(db: Session = Depends(get_session)):
+    trades = list(db.scalars(select(PaperTrade).where(PaperTrade.status == "CLOSED")).all())
+    pf = profit_factor(trades)
+    return {
+        "win_rate": win_rate(trades),
+        "brier_score": brier_score(trades),
+        "profit_factor": pf if pf != float("inf") else None,
+        "sharpe": sharpe_ratio([float(t.realized_pnl) for t in trades]),
+        "calibration": calibration_bins(trades),
+        "cumulative_pnl": cumulative_pnl_series(db),
+        "n_closed": len(trades),
+    }
+
+
+# ---------- controls ----------
+
+
+@router.post("/run-scan")
+def post_run_scan():
+    trigger_scan()
+    return {"queued": True, "job": "scan"}
+
+
+@router.post("/run-research")
+def post_run_research():
+    trigger_research()
+    return {"queued": True, "job": "research"}
+
+
+@router.post("/run-prediction")
+def post_run_prediction():
+    trigger_prediction()
+    return {"queued": True, "job": "prediction"}
+
+
+@router.post("/run-cycle")
+def post_run_cycle():
+    trigger_cycle()
+    return {"queued": True, "job": "cycle"}
+
+
+@router.post("/pause")
+def post_pause(db: Session = Depends(get_session)):
+    row = db.scalar(select(BotSettings).limit(1))
+    if row is None:
+        raise HTTPException(500, "Settings not initialized")
+    row.bot_paused = True
+    db.add(row)
+    db.commit()
+    return {"paused": True}
+
+
+@router.post("/resume")
+def post_resume(db: Session = Depends(get_session)):
+    row = db.scalar(select(BotSettings).limit(1))
+    if row is None:
+        raise HTTPException(500, "Settings not initialized")
+    row.bot_paused = False
+    db.add(row)
+    db.commit()
+    return {"paused": False}
+
+
+@router.post("/kill-switch")
+def post_kill_switch():
+    STOP_FILE.touch(exist_ok=True)
+    return {"kill_switch": True}
+
+
+@router.post("/clear-kill-switch")
+def post_clear_kill_switch():
+    try:
+        STOP_FILE.unlink(missing_ok=True)
+    except TypeError:
+        # Older Python: no missing_ok
+        if STOP_FILE.exists():
+            STOP_FILE.unlink()
+    return {"kill_switch": False}
+
+
+@router.post("/settings")
+def post_settings(payload: dict = Body(...), db: Session = Depends(get_session)):
+    row = db.scalar(select(BotSettings).limit(1))
+    if row is None:
+        raise HTTPException(500, "Settings not initialized")
+    editable = {
+        "scan_interval_minutes": int,
+        "max_markets_to_research": int,
+        "min_edge": float,
+        "min_confidence": float,
+        "starting_balance": float,
+        "max_position_pct": float,
+        "max_total_exposure_pct": float,
+        "max_concurrent_positions": int,
+        "daily_loss_limit_pct": float,
+        "max_drawdown_pct": float,
+        "bot_paused": bool,
+    }
+    for key, caster in editable.items():
+        if key in payload and payload[key] is not None:
+            try:
+                setattr(row, key, caster(payload[key]))
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"Invalid value for {key}")
+    db.add(row)
+    db.commit()
+    return {"ok": True}

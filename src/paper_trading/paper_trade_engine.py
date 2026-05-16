@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from src.models import Market, PaperAccount, PaperTrade, Prediction
+from src.risk.validate_risk import RiskDecision
+from src.utils.logging import get_logger
+
+log = get_logger(__name__)
+
+
+def _contracts(size_dollars: float, entry_price: float) -> float:
+    if entry_price <= 0:
+        return 0.0
+    return size_dollars / entry_price
+
+
+def _pnl_per_unit(side: str, entry_price: float, current_price: float) -> float:
+    """PnL per dollar of contract cost.
+
+    For a binary contract priced in [0,1] with payout 1 on win:
+      YES: payout = (current - entry) / entry  per dollar invested
+      NO:  payout = ((1-current) - (1-entry)) / (1-entry) per dollar invested
+    """
+    if side == "YES":
+        if entry_price <= 0:
+            return 0.0
+        return (current_price - entry_price) / entry_price
+    # NO
+    e = 1.0 - entry_price
+    if e <= 0:
+        return 0.0
+    return ((1.0 - current_price) - e) / e
+
+
+def open_trade(
+    db: Session, market: Market, prediction: Prediction, decision: RiskDecision
+) -> PaperTrade:
+    trade = PaperTrade(
+        market_id=market.id,
+        prediction_id=prediction.id,
+        side=decision.side,
+        entry_price=decision.market_price,
+        current_price=decision.market_price,
+        estimated_probability=prediction.estimated_probability,
+        market_probability=market.yes_price,
+        edge=decision.edge,
+        confidence=prediction.confidence,
+        size=decision.size,
+        unrealized_pnl=0.0,
+        realized_pnl=0.0,
+        status="OPEN",
+    )
+    db.add(trade)
+    db.commit()
+    db.refresh(trade)
+    log.info(
+        "Opened paper trade #%d %s on market %d @ %.3f size=%.2f edge=%.3f",
+        trade.id, trade.side, market.id, trade.entry_price, trade.size, trade.edge,
+    )
+    mark_to_market(db)
+    return trade
+
+
+def close_trade(db: Session, trade_id: int, exit_price: float) -> PaperTrade | None:
+    trade = db.get(PaperTrade, trade_id)
+    if trade is None or trade.status != "OPEN":
+        return trade
+    trade.exit_price = exit_price
+    trade.current_price = exit_price
+    pnl_per_unit = _pnl_per_unit(trade.side, trade.entry_price, exit_price)
+    trade.realized_pnl = pnl_per_unit * trade.size
+    trade.unrealized_pnl = 0.0
+    trade.status = "CLOSED"
+    trade.closed_at = datetime.utcnow()
+    db.add(trade)
+    db.commit()
+    mark_to_market(db)
+    return trade
+
+
+def settle_expired(db: Session) -> int:
+    """Close positions whose markets have expired, using last known price."""
+    now = datetime.utcnow()
+    open_trades = db.scalars(select(PaperTrade).where(PaperTrade.status == "OPEN")).all()
+    closed = 0
+    for t in open_trades:
+        market = db.get(Market, t.market_id)
+        if market and market.expires_at and market.expires_at <= now:
+            close_trade(db, t.id, market.yes_price)
+            closed += 1
+    return closed
+
+
+def mark_to_market(db: Session) -> None:
+    """Refresh unrealized PnL on open trades and update PaperAccount aggregates."""
+    open_trades = db.scalars(select(PaperTrade).where(PaperTrade.status == "OPEN")).all()
+    total_unrealized = 0.0
+    for t in open_trades:
+        market = db.get(Market, t.market_id)
+        if market is None:
+            continue
+        # Use latest market YES price; "current" for the side is implied.
+        t.current_price = market.yes_price if t.side == "YES" else market.no_price
+        pnl_per_unit = _pnl_per_unit(
+            t.side, t.entry_price, market.yes_price if t.side == "YES" else market.no_price
+        )
+        t.unrealized_pnl = pnl_per_unit * t.size
+        total_unrealized += t.unrealized_pnl
+        db.add(t)
+
+    total_realized = float(
+        db.scalar(select(func.coalesce(func.sum(PaperTrade.realized_pnl), 0.0))) or 0.0
+    )
+    start_of_day = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    daily_pnl = float(
+        db.scalar(
+            select(func.coalesce(func.sum(PaperTrade.realized_pnl), 0.0)).where(
+                PaperTrade.closed_at.is_not(None), PaperTrade.closed_at >= start_of_day
+            )
+        )
+        or 0.0
+    )
+
+    account = db.scalar(select(PaperAccount).limit(1))
+    if account is None:
+        return
+    account.realized_pnl = total_realized
+    account.unrealized_pnl = total_unrealized
+    account.daily_pnl = daily_pnl
+    account.current_balance = account.starting_balance + total_realized + total_unrealized
+    if account.current_balance > account.peak_balance:
+        account.peak_balance = account.current_balance
+    if account.peak_balance > 0:
+        dd = (account.peak_balance - account.current_balance) / account.peak_balance
+        if dd > account.max_drawdown:
+            account.max_drawdown = dd
+    account.last_updated = datetime.utcnow()
+    db.add(account)
+    db.commit()
