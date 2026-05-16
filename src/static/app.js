@@ -335,11 +335,47 @@
     drawPnlChart(d.cumulative_pnl || []);
   };
 
+  function formatUsdShort(v) {
+    const sign = v < 0 ? "-" : "";
+    const a = Math.abs(v);
+    if (a >= 1e6) return `${sign}$${(a / 1e6).toFixed(2)}M`;
+    if (a >= 1e3) return `${sign}$${(a / 1e3).toFixed(1)}k`;
+    if (a >= 100) return `${sign}$${a.toFixed(0)}`;
+    return `${sign}$${a.toFixed(2)}`;
+  }
+
+  function formatTickTime(iso) {
+    try {
+      const d = new Date(iso);
+      // Same-day labels show time; older labels include date.
+      const now = new Date();
+      const sameDay = d.toDateString() === now.toDateString();
+      return sameDay
+        ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+        : d.toLocaleDateString([], { month: "short", day: "numeric" });
+    } catch (_) { return iso; }
+  }
+
+  function buildGradient(ctx, area, positive) {
+    const g = ctx.createLinearGradient(0, area.top, 0, area.bottom);
+    if (positive) {
+      g.addColorStop(0, "rgba(34, 211, 238, 0.28)");
+      g.addColorStop(1, "rgba(34, 211, 238, 0)");
+    } else {
+      g.addColorStop(0, "rgba(239, 68, 68, 0.20)");
+      g.addColorStop(1, "rgba(239, 68, 68, 0)");
+    }
+    return g;
+  }
+
   function drawPnlChart(series) {
     const canvas = document.getElementById("pnl-chart");
     if (!canvas || !window.Chart) return;
     const labels = series.map((s) => s.t);
     const data = series.map((s) => s.pnl);
+    const last = data.length ? data[data.length - 1] : 0;
+    const lineColor = last < 0 ? "#ef4444" : "#22d3ee";
+
     if (pnlChart && pnlChart.canvas !== canvas) {
       try { pnlChart.destroy(); } catch (_) {}
       pnlChart = null;
@@ -347,18 +383,85 @@
     if (pnlChart) {
       pnlChart.data.labels = labels;
       pnlChart.data.datasets[0].data = data;
+      pnlChart.data.datasets[0].borderColor = lineColor;
       pnlChart.update("none");
       return;
     }
+
     pnlChart = new Chart(canvas, {
       type: "line",
-      data: { labels, datasets: [{ label: "Cumulative P/L", data, borderColor: "#22d3ee", tension: 0.2, fill: false, pointRadius: 0 }] },
+      data: {
+        labels,
+        datasets: [{
+          label: "Cumulative P/L",
+          data,
+          borderColor: lineColor,
+          borderWidth: 2,
+          tension: 0.25,
+          fill: true,
+          pointRadius: 0,
+          pointHoverRadius: 5,
+          pointHoverBackgroundColor: lineColor,
+          pointHoverBorderColor: "#05070d",
+          pointHoverBorderWidth: 2,
+          backgroundColor: (ctx) => {
+            const { chart } = ctx;
+            const { chartArea } = chart;
+            if (!chartArea) return null;
+            return buildGradient(chart.ctx, chartArea, last >= 0);
+          },
+        }],
+      },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
-        scales: { x: { ticks: { color: "#94a3b8", maxTicksLimit: 8 } }, y: { ticks: { color: "#94a3b8" } } },
-        plugins: { legend: { labels: { color: "#e5e7eb" } } },
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: {
+            ticks: {
+              color: "#94a3b8",
+              maxTicksLimit: 6,
+              maxRotation: 0,
+              autoSkipPadding: 16,
+              callback: function (value) { return formatTickTime(this.getLabelForValue(value)); },
+            },
+            grid: { color: "rgba(148, 163, 184, 0.08)", drawTicks: false },
+            border: { color: "rgba(148, 163, 184, 0.2)" },
+          },
+          y: {
+            ticks: {
+              color: "#94a3b8",
+              callback: (v) => formatUsdShort(v),
+            },
+            grid: { color: "rgba(148, 163, 184, 0.08)", drawTicks: false },
+            border: { display: false },
+          },
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: "rgba(11, 18, 32, 0.96)",
+            borderColor: "rgba(34, 211, 238, 0.6)",
+            borderWidth: 1,
+            titleColor: "#e5e7eb",
+            bodyColor: "#e5e7eb",
+            padding: 10,
+            displayColors: false,
+            callbacks: {
+              title: (items) => {
+                if (!items.length) return "";
+                try { return new Date(items[0].label).toLocaleString(); }
+                catch (_) { return items[0].label; }
+              },
+              label: (ctx) => {
+                const v = ctx.parsed.y;
+                const sign = v > 0 ? "+" : "";
+                return `P/L: ${sign}$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+              },
+            },
+          },
+        },
       },
     });
   }
