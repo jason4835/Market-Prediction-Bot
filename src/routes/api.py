@@ -121,11 +121,31 @@ def api_markets(limit: int = 50, db: Session = Depends(get_session)):
     return [_market_dict(m) for m in rows]
 
 
+def _dedupe_latest_per_market(rows):
+    """Given rows ordered newest-first, keep only the first per market_id."""
+    seen: set[int] = set()
+    out = []
+    for r in rows:
+        if r.market_id in seen:
+            continue
+        seen.add(r.market_id)
+        out.append(r)
+    return out
+
+
 @router.get("/predictions")
-def api_predictions(limit: int = 50, db: Session = Depends(get_session)):
+def api_predictions(
+    limit: int = 50,
+    all: bool = False,
+    db: Session = Depends(get_session),
+):
+    # Fetch a larger window when deduping so we don't get a short page after filtering.
+    fetch_n = limit if all else limit * 5
     rows = list(
-        db.scalars(select(Prediction).order_by(Prediction.created_at.desc()).limit(limit)).all()
+        db.scalars(select(Prediction).order_by(Prediction.created_at.desc()).limit(fetch_n)).all()
     )
+    if not all:
+        rows = _dedupe_latest_per_market(rows)[:limit]
     out = []
     for p in rows:
         market = db.get(Market, p.market_id)
@@ -150,10 +170,17 @@ def api_predictions(limit: int = 50, db: Session = Depends(get_session)):
 
 
 @router.get("/research")
-def api_research(limit: int = 50, db: Session = Depends(get_session)):
+def api_research(
+    limit: int = 50,
+    all: bool = False,
+    db: Session = Depends(get_session),
+):
+    fetch_n = limit if all else limit * 5
     rows = list(
-        db.scalars(select(ResearchBrief).order_by(ResearchBrief.created_at.desc()).limit(limit)).all()
+        db.scalars(select(ResearchBrief).order_by(ResearchBrief.created_at.desc()).limit(fetch_n)).all()
     )
+    if not all:
+        rows = _dedupe_latest_per_market(rows)[:limit]
     out = []
     for r in rows:
         market = db.get(Market, r.market_id)
@@ -210,24 +237,55 @@ def _signal_dict(s: WatchlistSignal) -> dict:
     }
 
 
+def _dedupe_signals_per_market_side(rows):
+    """Given signal rows, keep only one per (market_id, side) — the freshest."""
+    rows_sorted = sorted(rows, key=lambda s: s.created_at or 0, reverse=True)
+    seen: set[tuple[int, str]] = set()
+    out = []
+    for s in rows_sorted:
+        key = (s.market_id, s.side)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(s)
+    return out
+
+
 @router.get("/watchlist")
-def api_watchlist(limit: int = 200, db: Session = Depends(get_session)):
+def api_watchlist(
+    limit: int = 200,
+    all: bool = False,
+    db: Session = Depends(get_session),
+):
+    fetch_n = limit if all else limit * 5
     rows = list(
-        db.scalars(select(WatchlistSignal).order_by(desc(WatchlistSignal.created_at)).limit(limit)).all()
+        db.scalars(select(WatchlistSignal).order_by(desc(WatchlistSignal.created_at)).limit(fetch_n)).all()
     )
+    if not all:
+        rows = _dedupe_signals_per_market_side(rows)[:limit]
     return [_signal_dict(s) for s in rows]
 
 
 @router.get("/watchlist/active")
-def api_watchlist_active(limit: int = 200, db: Session = Depends(get_session)):
+def api_watchlist_active(
+    limit: int = 200,
+    all: bool = False,
+    db: Session = Depends(get_session),
+):
+    fetch_n = limit if all else limit * 5
     rows = list(
         db.scalars(
             select(WatchlistSignal)
             .where(WatchlistSignal.status == "ACTIVE")
             .order_by(desc(WatchlistSignal.edge))
-            .limit(limit)
+            .limit(fetch_n)
         ).all()
     )
+    if not all:
+        # Dedupe by (market, side) then re-sort by edge desc
+        rows = _dedupe_signals_per_market_side(rows)
+        rows.sort(key=lambda s: s.edge, reverse=True)
+        rows = rows[:limit]
     return [_signal_dict(s) for s in rows]
 
 
@@ -245,6 +303,61 @@ def api_watchlist_expired(limit: int = 200, db: Session = Depends(get_session)):
 
 
 # ---------- controls ----------
+
+
+@router.post("/close-duplicates")
+def post_close_duplicates(db: Session = Depends(get_session)):
+    """Clean up stacked positions and stacked watchlist signals from before
+    the per-market guards existed. Keeps the oldest open trade per market and
+    closes the rest at the current market price; keeps the newest active
+    watchlist signal per (market, side) and expires the rest.
+    """
+    from collections import defaultdict
+
+    from src.paper_trading.paper_trade_engine import close_trade
+
+    # Group open trades by market
+    open_trades = list(
+        db.scalars(select(PaperTrade).where(PaperTrade.status == "OPEN").order_by(PaperTrade.opened_at)).all()
+    )
+    by_market: dict[int, list[PaperTrade]] = defaultdict(list)
+    for t in open_trades:
+        by_market[t.market_id].append(t)
+
+    closed = 0
+    for market_id, trades in by_market.items():
+        if len(trades) < 2:
+            continue
+        market = db.get(Market, market_id)
+        if market is None:
+            continue
+        # Keep oldest (trades already sorted asc by opened_at); close the rest
+        for dup in trades[1:]:
+            exit_price = market.yes_price if dup.side == "YES" else market.no_price
+            close_trade(db, dup.id, exit_price)
+            closed += 1
+
+    # Watchlist signal dedup — newest ACTIVE per (market, side) wins
+    active_signals = list(
+        db.scalars(
+            select(WatchlistSignal)
+            .where(WatchlistSignal.status == "ACTIVE")
+            .order_by(desc(WatchlistSignal.created_at))
+        ).all()
+    )
+    seen: set[tuple[int, str]] = set()
+    expired = 0
+    for s in active_signals:
+        key = (s.market_id, s.side)
+        if key in seen:
+            s.status = "EXPIRED"
+            db.add(s)
+            expired += 1
+        else:
+            seen.add(key)
+    db.commit()
+
+    return {"closed_trades": closed, "expired_signals": expired}
 
 
 @router.post("/run-scan")

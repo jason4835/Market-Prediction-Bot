@@ -22,6 +22,12 @@
       <button class="btn" data-action="/api/clear-kill-switch" data-confirm="Clear kill switch and allow new trades?">Clear kill switch</button>
     </div>
   </div>
+  <div class="control-group">
+    <span class="label">Cleanup</span>
+    <div class="row">
+      <button class="btn" data-action="/api/close-duplicates" data-confirm="Close duplicate open positions (keep oldest per market) and expire duplicate watchlist signals?" title="One-shot cleanup of stacked positions/signals from before the per-market guards existed">Close & dedupe duplicates</button>
+    </div>
+  </div>
 </div>
 
 <div class="cards">
