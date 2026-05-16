@@ -1,41 +1,126 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
+from typing import Any
 
 import httpx
 
-from src.config import get_settings
 from src.scanners.base import NormalizedMarket
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
 
+GAMMA_URL = "https://gamma-api.polymarket.com/markets"
+
+
+def _to_float(v: Any, default: float = 0.0) -> float:
+    try:
+        if v is None or v == "":
+            return default
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_iso(v: Any) -> datetime | None:
+    if not v:
+        return None
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_outcome_prices(raw: Any) -> tuple[float, float] | None:
+    """Polymarket returns outcomePrices as a JSON-encoded string like '["0.62", "0.38"]'."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+    if not isinstance(raw, list) or len(raw) < 2:
+        return None
+    try:
+        return float(raw[0]), float(raw[1])
+    except (TypeError, ValueError):
+        return None
+
 
 class PolymarketScanner:
     source = "polymarket"
 
-    def __init__(self) -> None:
-        s = get_settings()
-        self.api_key = s.POLYMARKET_API_KEY
-
     async def fetch_markets(self) -> list[NormalizedMarket]:
-        if not self.api_key:
-            log.info("Polymarket: no API key, using mock markets")
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.get(
+                    GAMMA_URL,
+                    params={
+                        "active": "true",
+                        "closed": "false",
+                        "archived": "false",
+                        "limit": 200,
+                        "order": "volumeNum",
+                        "ascending": "false",
+                    },
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+        except Exception as exc:
+            log.warning("Polymarket Gamma fetch failed (%s); using mock markets", exc)
             return self._mock_markets()
 
-        # TODO: implement real Polymarket Gamma/CLOB API call. Reference:
-        # https://docs.polymarket.com/
-        try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                # resp = await client.get("https://gamma-api.polymarket.com/markets", params={"active": "true"})
-                # resp.raise_for_status()
-                # return [self._normalize(m) for m in resp.json()]
-                _ = client
-                log.warning("Polymarket: live fetch not yet implemented; returning mock markets")
-                return self._mock_markets()
-        except Exception as exc:
-            log.exception("Polymarket fetch failed: %s", exc)
-            return self._mock_markets()
+        # Gamma may return a list directly or {"markets": [...]}
+        rows = payload if isinstance(payload, list) else payload.get("markets", [])
+
+        out: list[NormalizedMarket] = []
+        for row in rows:
+            try:
+                normalized = self._normalize(row)
+                if normalized is not None:
+                    out.append(normalized)
+            except Exception as exc:
+                log.debug("Polymarket: skipped malformed row: %s", exc)
+        log.info("Polymarket Gamma: %d markets fetched", len(out))
+        return out
+
+    def _normalize(self, row: dict) -> NormalizedMarket | None:
+        # Only keep binary YES/NO markets
+        prices = _parse_outcome_prices(row.get("outcomePrices") or row.get("outcome_prices"))
+        if prices is None:
+            return None
+        yes_price, no_price = prices
+
+        question = row.get("question") or row.get("title") or row.get("slug") or ""
+        external_id = (
+            str(row.get("id"))
+            or row.get("conditionId")
+            or row.get("slug")
+            or question[:64]
+        )
+        if not external_id or not question:
+            return None
+
+        volume = _to_float(row.get("volumeNum") or row.get("volume"))
+        liquidity = _to_float(row.get("liquidityNum") or row.get("liquidity"))
+        expires_at = (
+            _parse_iso(row.get("endDate"))
+            or _parse_iso(row.get("end_date_iso"))
+            or _parse_iso(row.get("end_date"))
+        )
+
+        return NormalizedMarket(
+            source=self.source,
+            external_id=str(external_id),
+            question=str(question),
+            yes_price=yes_price,
+            no_price=no_price,
+            volume=volume,
+            liquidity=liquidity,
+            expires_at=expires_at,
+        )
 
     def _mock_markets(self) -> list[NormalizedMarket]:
         now = datetime.utcnow()
@@ -49,25 +134,5 @@ class PolymarketScanner:
                 volume=45000.0,
                 liquidity=12000.0,
                 expires_at=now + timedelta(days=60),
-            ),
-            NormalizedMarket(
-                source=self.source,
-                external_id="poly-election-turnout",
-                question="Will voter turnout exceed 65% in the next national election?",
-                yes_price=0.48,
-                no_price=0.53,
-                volume=18000.0,
-                liquidity=5400.0,
-                expires_at=now + timedelta(days=45),
-            ),
-            NormalizedMarket(
-                source=self.source,
-                external_id="poly-openai-ipo-2026",
-                question="Will OpenAI file for IPO before end of 2026?",
-                yes_price=0.18,
-                no_price=0.83,
-                volume=9200.0,
-                liquidity=3100.0,
-                expires_at=now + timedelta(days=85),
             ),
         ]
