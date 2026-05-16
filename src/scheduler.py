@@ -50,8 +50,18 @@ def start_scheduler() -> None:
         coalesce=True,
         next_run_time=datetime.utcnow(),
     )
+    # Fast loop: re-fetch prices and mark open positions to market every 2 min
+    # so the dashboard cards (daily P/L, unrealized, balance) move continuously.
+    scheduler.add_job(
+        run_quick_refresh,
+        trigger=IntervalTrigger(minutes=2),
+        id="quick_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     scheduler.start()
-    log.info("Scheduler started; full cycle every %d min", minutes)
+    log.info("Scheduler started; full cycle every %d min, quick refresh every 2 min", minutes)
 
 
 def stop_scheduler() -> None:
@@ -320,6 +330,23 @@ def expire_watchlist_signals() -> int:
     if n:
         log.info("Expired %d watchlist signal(s)", n)
     return n
+
+
+def run_quick_refresh() -> None:
+    """Fast loop: re-scan markets and mark open positions to market.
+
+    No research, no LLM, no new trades. Only refreshes account stat cards so
+    the dashboard reflects current prices between full cycles.
+    """
+    try:
+        if _is_paused():
+            return
+        with session_scope() as db:
+            scan_all(db)
+            settle_expired(db)
+            mark_to_market(db)
+    except Exception as exc:
+        log.exception("Quick refresh failed: %s", exc)
 
 
 def run_full_cycle() -> None:

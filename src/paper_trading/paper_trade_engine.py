@@ -115,23 +115,22 @@ def mark_to_market(db: Session) -> None:
     total_realized = float(
         db.scalar(select(func.coalesce(func.sum(PaperTrade.realized_pnl), 0.0))) or 0.0
     )
-    start_of_day = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    daily_pnl = float(
-        db.scalar(
-            select(func.coalesce(func.sum(PaperTrade.realized_pnl), 0.0)).where(
-                PaperTrade.closed_at.is_not(None), PaperTrade.closed_at >= start_of_day
-            )
-        )
-        or 0.0
-    )
 
     account = db.scalar(select(PaperAccount).limit(1))
     if account is None:
         return
     account.realized_pnl = total_realized
     account.unrealized_pnl = total_unrealized
-    account.daily_pnl = daily_pnl
     account.current_balance = account.starting_balance + total_realized + total_unrealized
+
+    # Daily P/L: true 24h equity change including unrealized. Reset baseline at
+    # UTC midnight boundary.
+    today_iso = datetime.utcnow().strftime("%Y-%m-%d")
+    if account.daily_baseline_date != today_iso:
+        account.daily_baseline_date = today_iso
+        account.daily_baseline_balance = account.current_balance
+    account.daily_pnl = account.current_balance - account.daily_baseline_balance
+
     if account.current_balance > account.peak_balance:
         account.peak_balance = account.current_balance
     if account.peak_balance > 0:

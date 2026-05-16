@@ -119,6 +119,11 @@ class PaperAccount(Base):
     max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     last_updated: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
+    # Baseline equity at the start of the current UTC day; daily_pnl is computed
+    # as (current_balance - daily_baseline_balance) so it includes unrealized.
+    daily_baseline_balance: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    daily_baseline_date: Mapped[str] = mapped_column(String(10), default="", nullable=False)
+
 
 class PerformanceSnapshot(Base):
     __tablename__ = "performance_snapshots"
