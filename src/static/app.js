@@ -18,11 +18,9 @@
   function fmtDate(s) {
     if (!s) return "—";
     try {
-      // Backend serializes naive UTC datetimes (no tz suffix). Append Z so the
-      // browser parses them as UTC and converts to the viewer's local zone.
-      const hasTz = /Z$|[+-]\d{2}:?\d{2}$/.test(s);
-      const iso = hasTz ? s : s + "Z";
-      return new Date(iso).toLocaleString();
+      // Backend stores naive datetimes already in the configured local timezone
+      // (default America/New_York). Parse as-is so the browser doesn't shift them.
+      return new Date(s).toLocaleString();
     } catch (_) { return s; }
   }
 

@@ -17,6 +17,7 @@ from src.scanners.base import (
 from src.scanners.kalshi_scanner import KalshiScanner
 from src.scanners.polymarket_scanner import PolymarketScanner
 from src.utils.logging import get_logger
+from src.utils.time import local_now
 
 log = get_logger(__name__)
 
@@ -41,7 +42,7 @@ def _upsert_market(db: Session, m: NormalizedMarket) -> Market:
             expires_at=m.expires_at,
             spread=spread,
             opportunity_score=score,
-            fetched_at=datetime.utcnow(),
+            fetched_at=local_now(),
         )
         db.add(row)
     else:
@@ -53,7 +54,7 @@ def _upsert_market(db: Session, m: NormalizedMarket) -> Market:
         row.expires_at = m.expires_at
         row.spread = spread
         row.opportunity_score = score
-        row.fetched_at = datetime.utcnow()
+        row.fetched_at = local_now()
     return row
 
 

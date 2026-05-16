@@ -7,6 +7,7 @@ import httpx
 from src.config import get_settings
 from src.scanners.base import NormalizedMarket
 from src.utils.logging import get_logger
+from src.utils.time import local_now
 
 log = get_logger(__name__)
 
@@ -42,7 +43,7 @@ class KalshiScanner:
             return self._mock_markets()
 
     def _mock_markets(self) -> list[NormalizedMarket]:
-        now = datetime.utcnow()
+        now = local_now()
         return [
             NormalizedMarket(
                 source=self.source,

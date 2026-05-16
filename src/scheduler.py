@@ -18,6 +18,7 @@ from src.research.brief_generator import generate_brief
 from src.risk.validate_risk import RiskDecision, kill_switch_active, validate_and_size
 from src.scanners import scan_all
 from src.utils.logging import get_logger
+from src.utils.time import get_local_tz, local_now
 
 log = get_logger(__name__)
 
@@ -31,7 +32,7 @@ _state = {
 def get_scheduler() -> BackgroundScheduler:
     global _scheduler
     if _scheduler is None:
-        _scheduler = BackgroundScheduler(timezone="UTC")
+        _scheduler = BackgroundScheduler(timezone=get_local_tz())
     return _scheduler
 
 
@@ -48,7 +49,7 @@ def start_scheduler() -> None:
         replace_existing=True,
         max_instances=1,
         coalesce=True,
-        next_run_time=datetime.utcnow(),
+        next_run_time=local_now(),
     )
     # Fast loop: re-fetch prices and mark open positions to market every 2 min
     # so the dashboard cards (daily P/L, unrealized, balance) move continuously.
@@ -108,7 +109,7 @@ def run_scan_step() -> int:
 
 def _cooldown_cutoff(db) -> datetime:
     bot = _get_bot_settings(db)
-    return datetime.utcnow() - timedelta(minutes=max(0, bot.cooldown_minutes))
+    return local_now() - timedelta(minutes=max(0, bot.cooldown_minutes))
 
 
 def _has_recent_brief(db, market_id: int, cutoff: datetime) -> bool:
@@ -235,7 +236,7 @@ def _maybe_create_watchlist_signal(db, market: Market, pred: Prediction, skip_re
     if edge < bot.watchlist_min_edge or pred.confidence < bot.watchlist_confidence_threshold:
         return
 
-    now = datetime.utcnow()
+    now = local_now()
     expires = now + timedelta(hours=max(1, bot.watchlist_expiration_hours))
 
     existing = db.scalar(
@@ -316,7 +317,7 @@ def _maybe_promote_watchlist(db, market_id: int, paper_trade_id: int) -> None:
 
 def expire_watchlist_signals() -> int:
     """Mark expired active signals as EXPIRED. Called from the full cycle."""
-    now = datetime.utcnow()
+    now = local_now()
     with session_scope() as db:
         result = db.execute(
             update(WatchlistSignal)
@@ -382,13 +383,13 @@ def run_full_cycle() -> None:
                 snapshot_performance(db)
                 row = db.scalar(select(BotSettings).limit(1))
                 if row:
-                    row.last_cycle_at = datetime.utcnow()
+                    row.last_cycle_at = local_now()
                     db.add(row)
         except Exception as exc:
             log.exception("Bookkeeping step failed: %s", exc)
             _state["last_error"] = f"bookkeeping: {exc}"
     finally:
-        _state["last_cycle_at"] = datetime.utcnow()
+        _state["last_cycle_at"] = local_now()
         log.info("Full cycle done")
 
 
@@ -397,7 +398,7 @@ def run_full_cycle() -> None:
 
 def trigger(job_fn, name: str) -> None:
     sched = get_scheduler()
-    sched.add_job(job_fn, id=f"oneshot-{name}-{datetime.utcnow().timestamp()}", max_instances=10)
+    sched.add_job(job_fn, id=f"oneshot-{name}-{local_now().timestamp()}", max_instances=10)
 
 
 def trigger_scan() -> None:

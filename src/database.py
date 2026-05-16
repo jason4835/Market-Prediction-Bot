@@ -66,24 +66,23 @@ def _add_columns_if_missing() -> None:
 
     Base.metadata.create_all only creates *missing* tables; it does not add new
     columns to existing ones. For an MVP without Alembic, run ALTER TABLE per
-    new column and ignore "already exists" errors.
+    new column in its OWN transaction so a Postgres failure on one (e.g.
+    "already exists") doesn't poison the rest.
     """
     sqlite = get_settings().is_sqlite
-    with engine.begin() as conn:
-        for table, column, decl in _PENDING_COLUMNS:
-            type_decl = decl
-            if sqlite:
-                # SQLite uses REAL not DOUBLE PRECISION
-                type_decl = type_decl.replace("DOUBLE PRECISION", "REAL")
-            try:
+    for table, column, decl in _PENDING_COLUMNS:
+        type_decl = decl
+        if sqlite:
+            type_decl = type_decl.replace("DOUBLE PRECISION", "REAL")
+        try:
+            with engine.begin() as conn:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {type_decl}"))
-                log.info("Migrated: added %s.%s", table, column)
-            except Exception as exc:
-                # column already exists (or table doesn't yet) — both fine
-                msg = str(exc).lower()
-                if "already exists" in msg or "duplicate column" in msg:
-                    continue
-                log.debug("Skipped ALTER for %s.%s: %s", table, column, exc)
+            log.info("Migrated: added %s.%s", table, column)
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "already exists" in msg or "duplicate column" in msg:
+                continue
+            log.debug("Skipped ALTER for %s.%s: %s", table, column, exc)
 
 
 def init_db() -> None:

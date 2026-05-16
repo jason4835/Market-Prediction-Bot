@@ -98,6 +98,8 @@ def register_auth_exception_handlers(app) -> None:
 
 
 def touch_last_login(db: Session, user: User) -> None:
-    user.last_login_at = datetime.utcnow()
+    from src.utils.time import local_now
+
+    user.last_login_at = local_now()
     db.add(user)
     db.commit()

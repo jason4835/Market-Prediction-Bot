@@ -8,6 +8,7 @@ import httpx
 
 from src.scanners.base import NormalizedMarket
 from src.utils.logging import get_logger
+from src.utils.time import get_local_tz, local_now
 
 log = get_logger(__name__)
 
@@ -24,10 +25,14 @@ def _to_float(v: Any, default: float = 0.0) -> float:
 
 
 def _parse_iso(v: Any) -> datetime | None:
+    """Parse Polymarket ISO timestamps (always UTC) and convert to naive local."""
     if not v:
         return None
     try:
-        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).replace(tzinfo=None)
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return dt
+        return dt.astimezone(get_local_tz()).replace(tzinfo=None)
     except (TypeError, ValueError):
         return None
 
@@ -123,7 +128,7 @@ class PolymarketScanner:
         )
 
     def _mock_markets(self) -> list[NormalizedMarket]:
-        now = datetime.utcnow()
+        now = local_now()
         return [
             NormalizedMarket(
                 source=self.source,

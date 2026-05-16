@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.models import PaperAccount, PaperTrade, PerformanceSnapshot
+from src.utils.time import local_now
 
 
 def _closed_trades(db: Session) -> list[PaperTrade]:
@@ -119,7 +120,7 @@ def cumulative_pnl_series(db: Session) -> list[dict]:
     # Anchor a "now" point so the line extends to the current moment with live
     # unrealized P/L mixed in.
     now_pnl = float(account.realized_pnl) + float(account.unrealized_pnl)
-    now_iso = (account.last_updated or datetime.utcnow()).isoformat()
+    now_iso = (account.last_updated or local_now()).isoformat()
     if not out or out[-1]["pnl"] != now_pnl:
         out.append({"t": now_iso, "pnl": now_pnl})
     return out
@@ -149,7 +150,7 @@ def snapshot_performance(db: Session) -> PerformanceSnapshot:
         sharpe=sharpe_ratio([float(t.realized_pnl) for t in trades]),
         open_positions=open_count,
         total_exposure=open_exposure,
-        taken_at=datetime.utcnow(),
+        taken_at=local_now(),
     )
     db.add(snap)
     db.commit()

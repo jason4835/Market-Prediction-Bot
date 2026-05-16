@@ -5,6 +5,8 @@ from typing import Optional, Protocol
 
 from pydantic import BaseModel
 
+from src.utils.time import local_now
+
 
 class NormalizedMarket(BaseModel):
     source: str
@@ -31,7 +33,7 @@ def compute_spread(m: NormalizedMarket) -> float:
 def days_to_expiration(m: NormalizedMarket, now: Optional[datetime] = None) -> float:
     if m.expires_at is None:
         return 9999.0
-    now = now or datetime.utcnow()
+    now = now or local_now()
     return max(0.0, (m.expires_at - now).total_seconds() / 86400.0)
 
 

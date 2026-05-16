@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from src.models import Market, PaperAccount, PaperTrade, Prediction
 from src.risk.validate_risk import RiskDecision
 from src.utils.logging import get_logger
+from src.utils.time import local_now
 
 log = get_logger(__name__)
 
@@ -75,7 +76,7 @@ def close_trade(db: Session, trade_id: int, exit_price: float) -> PaperTrade | N
     trade.realized_pnl = pnl_per_unit * trade.size
     trade.unrealized_pnl = 0.0
     trade.status = "CLOSED"
-    trade.closed_at = datetime.utcnow()
+    trade.closed_at = local_now()
     db.add(trade)
     db.commit()
     mark_to_market(db)
@@ -84,7 +85,7 @@ def close_trade(db: Session, trade_id: int, exit_price: float) -> PaperTrade | N
 
 def settle_expired(db: Session) -> int:
     """Close positions whose markets have expired, using last known price."""
-    now = datetime.utcnow()
+    now = local_now()
     open_trades = db.scalars(select(PaperTrade).where(PaperTrade.status == "OPEN")).all()
     closed = 0
     for t in open_trades:
@@ -124,8 +125,8 @@ def mark_to_market(db: Session) -> None:
     account.current_balance = account.starting_balance + total_realized + total_unrealized
 
     # Daily P/L: true 24h equity change including unrealized. Reset baseline at
-    # UTC midnight boundary.
-    today_iso = datetime.utcnow().strftime("%Y-%m-%d")
+    # LOCAL midnight boundary.
+    today_iso = local_now().strftime("%Y-%m-%d")
     if account.daily_baseline_date != today_iso:
         account.daily_baseline_date = today_iso
         account.daily_baseline_balance = account.current_balance
@@ -137,6 +138,6 @@ def mark_to_market(db: Session) -> None:
         dd = (account.peak_balance - account.current_balance) / account.peak_balance
         if dd > account.max_drawdown:
             account.max_drawdown = dd
-    account.last_updated = datetime.utcnow()
+    account.last_updated = local_now()
     db.add(account)
     db.commit()

@@ -16,6 +16,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from src.utils.time import local_now
+
 
 class Base(DeclarativeBase):
     pass
@@ -28,7 +30,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
@@ -47,7 +49,7 @@ class Market(Base):
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     spread: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     opportunity_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    fetched_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
 
 class ResearchBrief(Base):
@@ -59,7 +61,7 @@ class ResearchBrief(Base):
     bull_narrative: Mapped[str] = mapped_column(Text, default="", nullable=False)
     bear_narrative: Mapped[str] = mapped_column(Text, default="", nullable=False)
     sources_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
     market: Mapped[Market] = relationship("Market")
 
@@ -77,7 +79,7 @@ class Prediction(Base):
     bear_case: Mapped[str] = mapped_column(Text, default="", nullable=False)
     uncertainties_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     model: Mapped[str] = mapped_column(String(64), default="", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
     market: Mapped[Market] = relationship("Market")
 
@@ -100,7 +102,7 @@ class PaperTrade(Base):
     unrealized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     realized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="OPEN", nullable=False, index=True)
-    opened_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
     closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     market: Mapped[Market] = relationship("Market")
@@ -117,9 +119,9 @@ class PaperAccount(Base):
     daily_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     peak_balance: Mapped[float] = mapped_column(Float, nullable=False)
     max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    last_updated: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    last_updated: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
-    # Baseline equity at the start of the current UTC day; daily_pnl is computed
+    # Baseline equity at the start of the current LOCAL day; daily_pnl is computed
     # as (current_balance - daily_baseline_balance) so it includes unrealized.
     daily_baseline_balance: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     daily_baseline_date: Mapped[str] = mapped_column(String(10), default="", nullable=False)
@@ -137,7 +139,7 @@ class PerformanceSnapshot(Base):
     sharpe: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     open_positions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     total_exposure: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    taken_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
 
 class BotSettings(Base):
@@ -185,7 +187,7 @@ class WatchlistSignal(Base):
     bearish_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     reasoning_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
     skip_reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="ACTIVE", nullable=False, index=True)
     promoted_to_trade: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

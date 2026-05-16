@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     PORT: int = 8000
     SESSION_COOKIE_SECURE: bool = False
     LOG_LEVEL: str = "INFO"
+    # All datetimes are stored naive in this timezone; daily P/L resets at local midnight.
+    LOCAL_TZ: str = "America/New_York"
 
     # Market data
     KALSHI_API_KEY: str = ""

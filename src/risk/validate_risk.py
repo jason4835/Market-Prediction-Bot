@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from src.models import BotSettings, Market, PaperAccount, PaperTrade, Prediction
 from src.prediction.edge_calculator import pick_side, signed_edge_for_side
 from src.risk.kelly import quarter_kelly
+from src.utils.time import local_now
 
 STOP_FILE = Path("STOP")
 
@@ -46,7 +47,7 @@ def _get_account(db: Session) -> PaperAccount:
 
 
 def _today_realized_pnl(db: Session) -> float:
-    start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    start = local_now().replace(hour=0, minute=0, second=0, microsecond=0)
     total = db.scalar(
         select(func.coalesce(func.sum(PaperTrade.realized_pnl), 0.0)).where(
             PaperTrade.closed_at.is_not(None), PaperTrade.closed_at >= start
