@@ -3,11 +3,15 @@
 {% block content %}
 <h1>Predictions</h1>
 <div class="controls">
-  <button class="btn" data-action="/api/run-prediction">Run prediction</button>
+  <button class="btn" data-action="/api/run-prediction" title="Run Claude on the latest research briefs">Run prediction</button>
 </div>
-<table class="data"><thead><tr>
-  <th>Market</th><th>Platform</th><th>Est p</th><th>Mkt p</th><th>Conf</th><th>Bull</th><th>Bear</th><th>Created</th>
-</tr></thead><tbody id="tbl-predictions-full"></tbody></table>
+<div class="table-wrap">
+  <table class="data"><thead><tr>
+    <th>Market</th><th>Platform</th>
+    <th class="num">Est p</th><th class="num">Mkt p</th><th class="num">Conf</th>
+    <th>Bull case</th><th>Bear case</th><th>Created</th>
+  </tr></thead><tbody id="tbl-predictions-full"></tbody></table>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>

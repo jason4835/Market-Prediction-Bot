@@ -2,18 +2,48 @@
 {% block title %}Settings · PMBot{% endblock %}
 {% block content %}
 <h1>Settings</h1>
-<p class="muted">All values are bot-side and survive restarts. They override the matching env defaults.</p>
+<p class="muted">These override the matching env defaults. Values are pre-filled from the database; edit and save.</p>
 <form id="settings-form" class="settings-form">
-  <label>Scan interval (minutes) <input type="number" name="scan_interval_minutes" min="1" /></label>
-  <label>Max markets to research <input type="number" name="max_markets_to_research" min="1" /></label>
-  <label>Min edge <input type="number" step="0.001" name="min_edge" /></label>
-  <label>Min confidence <input type="number" step="0.01" name="min_confidence" /></label>
-  <label>Starting balance <input type="number" step="0.01" name="starting_balance" /></label>
-  <label>Max position % <input type="number" step="0.001" name="max_position_pct" /></label>
-  <label>Max total exposure % <input type="number" step="0.001" name="max_total_exposure_pct" /></label>
-  <label>Max concurrent positions <input type="number" min="1" name="max_concurrent_positions" /></label>
-  <label>Daily loss limit % <input type="number" step="0.001" name="daily_loss_limit_pct" /></label>
-  <label>Max drawdown % <input type="number" step="0.001" name="max_drawdown_pct" /></label>
+  <label>Scan interval (minutes)
+    <input type="number" name="scan_interval_minutes" min="1" />
+    <small class="hint">How often the scheduler runs the full pipeline.</small>
+  </label>
+  <label>Max markets to research
+    <input type="number" name="max_markets_to_research" min="1" />
+    <small class="hint">Top-N by opportunity score per cycle.</small>
+  </label>
+  <label>Min edge
+    <input type="number" step="0.001" name="min_edge" />
+    <small class="hint">e.g. 0.04 = 4 cents of edge required to trade.</small>
+  </label>
+  <label>Min confidence
+    <input type="number" step="0.01" name="min_confidence" />
+    <small class="hint">0–1. Claude must report at least this confidence.</small>
+  </label>
+  <label>Starting balance ($)
+    <input type="number" step="0.01" name="starting_balance" />
+    <small class="hint">Resets on next paper-account seed.</small>
+  </label>
+  <label>Max position %
+    <input type="number" step="0.001" name="max_position_pct" />
+    <small class="hint">e.g. 0.05 = 5% of bankroll per trade.</small>
+  </label>
+  <label>Max total exposure %
+    <input type="number" step="0.001" name="max_total_exposure_pct" />
+    <small class="hint">e.g. 0.5 = sum of open trades capped at 50% bankroll.</small>
+  </label>
+  <label>Max concurrent positions
+    <input type="number" min="1" name="max_concurrent_positions" />
+    <small class="hint">Hard cap on simultaneous open trades.</small>
+  </label>
+  <label>Daily loss limit %
+    <input type="number" step="0.001" name="daily_loss_limit_pct" />
+    <small class="hint">e.g. 0.15 = stop opening trades after 15% loss today.</small>
+  </label>
+  <label>Max drawdown %
+    <input type="number" step="0.001" name="max_drawdown_pct" />
+    <small class="hint">Halt new trades when down this much from peak.</small>
+  </label>
   <button type="submit" class="btn primary">Save</button>
 </form>
 {% endblock %}

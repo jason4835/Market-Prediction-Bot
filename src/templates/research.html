@@ -3,7 +3,8 @@
 {% block content %}
 <h1>Research</h1>
 <div class="controls">
-  <button class="btn" data-action="/api/run-research">Run research</button>
+  <button class="btn" data-action="/api/run-research" title="Generate fresh briefs for top markets">Run research</button>
+  <input type="search" id="research-q" placeholder="Filter briefs by market…" style="flex:1; min-width:220px; padding:8px 10px; background:var(--panel-2); border:1px solid var(--border); border-radius:6px; color:var(--text);" />
 </div>
 <div id="research-list"></div>
 {% endblock %}
@@ -11,5 +12,9 @@
 <script>
   PMBot.bindControls();
   PMBot.pollEndpoint("/api/research", PMBot.renderResearch, 10000);
+  document.getElementById("research-q")?.addEventListener("input", () => {
+    fetch("/api/research", { credentials: "same-origin" })
+      .then((r) => r.json()).then(PMBot.renderResearch).catch(() => {});
+  });
 </script>
 {% endblock %}

@@ -4,18 +4,26 @@
 <h1>Positions</h1>
 
 <h2>Open</h2>
-<table class="data"><thead><tr>
-  <th>Market</th><th>Platform</th><th>Side</th><th>Entry</th><th>Current</th>
-  <th>Est p</th><th>Mkt p</th><th>Edge</th><th>Conf</th><th>Size</th>
-  <th>Unrealized</th><th>Realized</th><th>Status</th><th>Opened</th><th>Closed</th>
-</tr></thead><tbody id="tbl-open"></tbody></table>
+<div class="table-wrap">
+  <table class="data"><thead><tr>
+    <th>Market</th><th>Platform</th><th>Side</th>
+    <th class="num">Entry</th><th class="num">Current</th>
+    <th class="num">Est p</th><th class="num">Mkt p</th><th class="num">Edge</th><th class="num">Conf</th>
+    <th class="num">Size</th><th class="num">Unrealized</th><th class="num">Realized</th>
+    <th>Status</th><th>Opened</th><th>Closed</th>
+  </tr></thead><tbody id="tbl-open"></tbody></table>
+</div>
 
 <h2>Closed</h2>
-<table class="data"><thead><tr>
-  <th>Market</th><th>Platform</th><th>Side</th><th>Entry</th><th>Exit</th>
-  <th>Est p</th><th>Mkt p</th><th>Edge</th><th>Conf</th><th>Size</th>
-  <th>Unrealized</th><th>Realized</th><th>Status</th><th>Opened</th><th>Closed</th>
-</tr></thead><tbody id="tbl-closed"></tbody></table>
+<div class="table-wrap">
+  <table class="data"><thead><tr>
+    <th>Market</th><th>Platform</th><th>Side</th>
+    <th class="num">Entry</th><th class="num">Exit</th>
+    <th class="num">Est p</th><th class="num">Mkt p</th><th class="num">Edge</th><th class="num">Conf</th>
+    <th class="num">Size</th><th class="num">Unrealized</th><th class="num">Realized</th>
+    <th>Status</th><th>Opened</th><th>Closed</th>
+  </tr></thead><tbody id="tbl-closed"></tbody></table>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>

@@ -11,13 +11,15 @@
 </div>
 <section>
   <h2>Cumulative P/L</h2>
-  <canvas id="pnl-chart" height="120"></canvas>
+  <div class="chart-wrap"><canvas id="pnl-chart"></canvas></div>
 </section>
 <section>
-  <h2>Calibration</h2>
-  <table class="data"><thead><tr>
-    <th>Bin</th><th>Predicted</th><th>Actual</th><th>n</th>
-  </tr></thead><tbody id="tbl-calibration"></tbody></table>
+  <h2>Calibration <span class="muted" style="font-size:13px;">predicted vs. actual hit-rate, by 10% buckets</span></h2>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th class="num">Bin</th><th class="num">Predicted</th><th class="num">Actual</th><th class="num">n</th>
+    </tr></thead><tbody id="tbl-calibration"></tbody></table>
+  </div>
 </section>
 {% endblock %}
 {% block scripts %}

@@ -252,6 +252,26 @@ def post_clear_kill_switch():
     return {"kill_switch": False}
 
 
+@router.get("/settings")
+def get_settings_route(db: Session = Depends(get_session)):
+    row = db.scalar(select(BotSettings).limit(1))
+    if row is None:
+        raise HTTPException(500, "Settings not initialized")
+    return {
+        "scan_interval_minutes": row.scan_interval_minutes,
+        "max_markets_to_research": row.max_markets_to_research,
+        "min_edge": row.min_edge,
+        "min_confidence": row.min_confidence,
+        "starting_balance": row.starting_balance,
+        "max_position_pct": row.max_position_pct,
+        "max_total_exposure_pct": row.max_total_exposure_pct,
+        "max_concurrent_positions": row.max_concurrent_positions,
+        "daily_loss_limit_pct": row.daily_loss_limit_pct,
+        "max_drawdown_pct": row.max_drawdown_pct,
+        "bot_paused": row.bot_paused,
+    }
+
+
 @router.post("/settings")
 def post_settings(payload: dict = Body(...), db: Session = Depends(get_session)):
     row = db.scalar(select(BotSettings).limit(1))

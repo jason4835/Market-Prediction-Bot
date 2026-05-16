@@ -145,3 +145,37 @@ table.data tr:hover td { background: rgba(34,211,238,0.05); }
 
 .flash { background: rgba(34,211,238,0.12); border: 1px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
 .flash.error { background: rgba(239,68,68,0.12); border-color: var(--red); color: var(--red); }
+
+/* Empty state for tables */
+table.data td.empty { text-align: center; padding: 22px; color: var(--muted); }
+
+/* Right-align numeric columns */
+table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Truncated question cells with hover tooltip */
+table.data td.q { max-width: 380px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Horizontal scroll wrapper for wide tables */
+.table-wrap { overflow-x: auto; border-radius: 6px; }
+.table-wrap > table.data { min-width: 1100px; margin-top: 0; }
+
+/* Control button groups on Overview */
+.control-groups { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 16px; }
+.control-group { display: flex; flex-direction: column; gap: 6px; }
+.control-group .label { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.4px; }
+.control-group .row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Settings hint text */
+.settings-form .hint { display: block; color: var(--muted); font-size: 11px; text-transform: none; margin-top: 2px; letter-spacing: 0; font-weight: normal; }
+
+/* Auth brand */
+.auth-brand { text-align: center; color: var(--accent); font-weight: 700; letter-spacing: 1.5px; margin: 60px 0 12px; font-size: 18px; }
+.auth-card { margin-top: 12px !important; }
+
+/* Live status pill in nav */
+.live-pill { font-size: 11px; color: var(--muted); padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; }
+.live-pill.ok { color: var(--green); border-color: var(--green); }
+.live-pill.stale { color: var(--red); border-color: var(--red); }
+
+/* Chart canvas wrapper for stable sizing */
+.chart-wrap { position: relative; height: 240px; }

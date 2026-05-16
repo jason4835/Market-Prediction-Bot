@@ -3,15 +3,25 @@
 {% block content %}
 <h1>Overview</h1>
 
-<div class="controls">
-  <button class="btn" data-action="/api/run-scan">Run scan</button>
-  <button class="btn" data-action="/api/run-research">Run research</button>
-  <button class="btn" data-action="/api/run-prediction">Run prediction</button>
-  <button class="btn primary" data-action="/api/run-cycle">Run full cycle</button>
-  <button class="btn" data-action="/api/pause">Pause bot</button>
-  <button class="btn" data-action="/api/resume">Resume bot</button>
-  <button class="btn warn" data-action="/api/kill-switch">Trigger kill switch</button>
-  <button class="btn" data-action="/api/clear-kill-switch">Clear kill switch</button>
+<div class="control-groups">
+  <div class="control-group">
+    <span class="label">Run pipeline</span>
+    <div class="row">
+      <button class="btn" data-action="/api/run-scan" title="Fetch markets from Kalshi & Polymarket">Run scan</button>
+      <button class="btn" data-action="/api/run-research" title="Generate research briefs from RSS news">Run research</button>
+      <button class="btn" data-action="/api/run-prediction" title="Use Claude to estimate true probabilities">Run prediction</button>
+      <button class="btn primary" data-action="/api/run-cycle" title="Scan → research → predict → trade in one shot">Run full cycle</button>
+    </div>
+  </div>
+  <div class="control-group">
+    <span class="label">Bot state</span>
+    <div class="row">
+      <button class="btn" data-action="/api/pause" title="Stop the scheduler from opening new trades">Pause bot</button>
+      <button class="btn" data-action="/api/resume" title="Resume normal scheduled cycles">Resume bot</button>
+      <button class="btn warn" data-action="/api/kill-switch" data-confirm="Trigger kill switch? No new trades will open until cleared.">Trigger kill switch</button>
+      <button class="btn" data-action="/api/clear-kill-switch" data-confirm="Clear kill switch and allow new trades?">Clear kill switch</button>
+    </div>
+  </div>
 </div>
 
 <div class="cards">
@@ -28,28 +38,38 @@
 
 <section>
   <h2>Cumulative P/L</h2>
-  <canvas id="pnl-chart" height="120"></canvas>
+  <div class="chart-wrap"><canvas id="pnl-chart"></canvas></div>
 </section>
 
 <section>
   <h2>Latest scanned markets</h2>
-  <table class="data"><thead><tr>
-    <th>Platform</th><th>Question</th><th>YES</th><th>Vol</th><th>Spread</th><th>Score</th>
-  </tr></thead><tbody id="tbl-markets"></tbody></table>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Platform</th><th>Question</th><th class="num">YES</th><th class="num">Vol</th><th class="num">Spread</th><th class="num">Score</th>
+    </tr></thead><tbody id="tbl-markets"></tbody></table>
+  </div>
 </section>
 
 <section>
   <h2>Latest predictions</h2>
-  <table class="data"><thead><tr>
-    <th>Market</th><th>Est p</th><th>Mkt p</th><th>Conf</th><th>Created</th>
-  </tr></thead><tbody id="tbl-predictions"></tbody></table>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Market</th><th class="num">Est p</th><th class="num">Mkt p</th><th class="num">Conf</th><th>Created</th>
+    </tr></thead><tbody id="tbl-predictions"></tbody></table>
+  </div>
 </section>
 
 <section>
   <h2>Open positions</h2>
-  <table class="data"><thead><tr>
-    <th>Market</th><th>Side</th><th>Entry</th><th>Now</th><th>Edge</th><th>Size</th><th>Unrealized</th>
-  </tr></thead><tbody id="tbl-open"></tbody></table>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Market</th><th>Platform</th><th>Side</th>
+      <th class="num">Entry</th><th class="num">Current</th>
+      <th class="num">Est p</th><th class="num">Mkt p</th><th class="num">Edge</th><th class="num">Conf</th>
+      <th class="num">Size</th><th class="num">Unrealized</th><th class="num">Realized</th>
+      <th>Status</th><th>Opened</th><th>Closed</th>
+    </tr></thead><tbody id="tbl-open"></tbody></table>
+  </div>
 </section>
 {% endblock %}
 

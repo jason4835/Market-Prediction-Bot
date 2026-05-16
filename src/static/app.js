@@ -2,6 +2,8 @@
 (function () {
   const PMBot = {};
   let pnlChart = null;
+  const POLLERS = [];
+  let lastPollOk = 0;
 
   function fmt(n, digits = 2) {
     if (n === null || n === undefined || Number.isNaN(n)) return "—";
@@ -27,27 +29,47 @@
     setTimeout(() => { el.hidden = true; }, 4000);
   }
 
+  function emptyRow(cols, msg) {
+    return `<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
+  }
+
   PMBot.fmt = fmt;
   PMBot.fmtPct = fmtPct;
 
   PMBot.pollEndpoint = function (url, renderer, intervalMs) {
     async function tick() {
+      if (document.hidden) return;
       try {
         const r = await fetch(url, { credentials: "same-origin" });
         if (!r.ok) throw new Error("HTTP " + r.status);
         const data = await r.json();
         renderer(data);
+        lastPollOk = Date.now();
       } catch (e) {
         console.warn("poll", url, e);
       }
     }
     tick();
-    setInterval(tick, intervalMs);
+    POLLERS.push(setInterval(tick, intervalMs));
   };
+
+  // Live status pill: green when polled within 15s, stale red after 30s
+  function startLivePill() {
+    const pill = document.getElementById("live-pill");
+    if (!pill) return;
+    setInterval(() => {
+      if (!lastPollOk) { pill.textContent = "Connecting…"; pill.className = "live-pill"; return; }
+      const ageSec = Math.floor((Date.now() - lastPollOk) / 1000);
+      if (ageSec > 30) { pill.textContent = `Stale · ${ageSec}s`; pill.className = "live-pill stale"; }
+      else { pill.textContent = `Live · ${ageSec}s ago`; pill.className = "live-pill ok"; }
+    }, 1000);
+  }
 
   PMBot.bindControls = function () {
     document.querySelectorAll("[data-action]").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        const confirmMsg = btn.dataset.confirm;
+        if (confirmMsg && !window.confirm(confirmMsg)) return;
         btn.disabled = true;
         try {
           const r = await fetch(btn.dataset.action, { method: "POST", credentials: "same-origin" });
@@ -55,7 +77,7 @@
           if (!r.ok) {
             flash(data.detail || ("Request failed: " + r.status), true);
           } else {
-            flash("OK: " + btn.textContent.trim());
+            flash("OK · " + btn.textContent.trim());
           }
         } catch (e) {
           flash(String(e), true);
@@ -69,8 +91,16 @@
   PMBot.bindSettingsForm = function (selector) {
     const form = document.querySelector(selector);
     if (!form) return;
-    fetch("/api/status", { credentials: "same-origin" }).catch(() => {});
-    // Pre-fill from a settings GET would require a route; skip — admin fills empty fields then submits.
+    // Pre-fill from current bot settings
+    fetch("/api/settings", { credentials: "same-origin" })
+      .then((r) => r.ok ? r.json() : {})
+      .then((data) => {
+        Object.entries(data || {}).forEach(([k, v]) => {
+          const inp = form.querySelector(`[name="${k}"]`);
+          if (inp && typeof v === "number") { inp.value = v; inp.placeholder = String(v); }
+        });
+      })
+      .catch(() => {});
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const payload = {};
@@ -105,41 +135,47 @@
   };
 
   PMBot.renderAccount = function (d) {
-    const set = (id, value, fmtFn) => {
+    const setVal = (id, value, fmtFn, isPnl) => {
       const el = document.getElementById(id);
       if (!el) return;
       el.textContent = fmtFn ? fmtFn(value) : value;
-      if (typeof value === "number") {
+      if (isPnl && typeof value === "number") {
         el.classList.remove("pos", "neg");
         el.classList.add(pnlClass(value));
       }
     };
-    set("stat-balance", d.current_balance, (v) => "$" + fmt(v));
-    set("stat-starting", d.starting_balance, (v) => "$" + fmt(v));
-    set("stat-realized", d.realized_pnl, (v) => "$" + fmt(v));
-    set("stat-unrealized", d.unrealized_pnl, (v) => "$" + fmt(v));
-    set("stat-daily", d.daily_pnl, (v) => "$" + fmt(v));
-    set("stat-dd", d.max_drawdown, fmtPct);
+    setVal("stat-balance", d.current_balance, (v) => "$" + fmt(v));
+    setVal("stat-starting", d.starting_balance, (v) => "$" + fmt(v));
+    setVal("stat-realized", d.realized_pnl, (v) => "$" + fmt(v), true);
+    setVal("stat-unrealized", d.unrealized_pnl, (v) => "$" + fmt(v), true);
+    setVal("stat-daily", d.daily_pnl, (v) => "$" + fmt(v), true);
+    setVal("stat-dd", d.max_drawdown, fmtPct);
   };
 
   PMBot.renderMarkets = function (data) {
     const tbody = document.getElementById("tbl-markets");
     if (!tbody) return;
+    if (!data.length) { tbody.innerHTML = emptyRow(6, "No scanned markets yet — click Run scan."); return; }
     tbody.innerHTML = data.slice(0, 10).map((m) =>
-      `<tr><td><span class="badge">${m.source}</span></td><td>${escapeHtml(m.question)}</td>
-       <td>${fmt(m.yes_price, 3)}</td><td>${fmt(m.volume, 0)}</td>
-       <td>${fmt(m.spread, 3)}</td><td>${fmt(m.opportunity_score, 2)}</td></tr>`
+      `<tr><td><span class="badge">${m.source}</span></td>
+       <td class="q" title="${escapeAttr(m.question)}">${escapeHtml(m.question)}</td>
+       <td class="num">${fmt(m.yes_price, 3)}</td>
+       <td class="num">${fmt(m.volume, 0)}</td>
+       <td class="num">${fmt(m.spread, 3)}</td>
+       <td class="num">${fmt(m.opportunity_score, 2)}</td></tr>`
     ).join("");
   };
 
   PMBot.renderMarketsFull = function (data) {
     const tbody = document.getElementById("tbl-markets-full");
     if (!tbody) return;
+    if (!data.length) { tbody.innerHTML = emptyRow(9, "No markets yet."); return; }
     tbody.innerHTML = data.map((m) =>
-      `<tr><td><span class="badge">${m.source}</span></td><td>${escapeHtml(m.question)}</td>
-       <td>${fmt(m.yes_price, 3)}</td><td>${fmt(m.no_price, 3)}</td>
-       <td>${fmt(m.volume, 0)}</td><td>${fmt(m.liquidity, 0)}</td>
-       <td>${fmt(m.spread, 3)}</td><td>${fmt(m.opportunity_score, 2)}</td>
+      `<tr><td><span class="badge">${m.source}</span></td>
+       <td class="q" title="${escapeAttr(m.question)}">${escapeHtml(m.question)}</td>
+       <td class="num">${fmt(m.yes_price, 3)}</td><td class="num">${fmt(m.no_price, 3)}</td>
+       <td class="num">${fmt(m.volume, 0)}</td><td class="num">${fmt(m.liquidity, 0)}</td>
+       <td class="num">${fmt(m.spread, 3)}</td><td class="num">${fmt(m.opportunity_score, 2)}</td>
        <td>${fmtDate(m.expires_at)}</td></tr>`
     ).join("");
   };
@@ -147,11 +183,12 @@
   PMBot.renderPredictions = function (data) {
     const tbody = document.getElementById("tbl-predictions");
     if (!tbody) return;
+    if (!data.length) { tbody.innerHTML = emptyRow(5, "No predictions yet."); return; }
     tbody.innerHTML = data.slice(0, 10).map((p) =>
-      `<tr><td>${escapeHtml(p.market_title)}</td>
-       <td>${fmt(p.estimated_probability, 3)}</td>
-       <td>${fmt(p.market_probability, 3)}</td>
-       <td>${fmt(p.confidence, 2)}</td>
+      `<tr><td class="q" title="${escapeAttr(p.market_title)}">${escapeHtml(p.market_title)}</td>
+       <td class="num">${fmt(p.estimated_probability, 3)}</td>
+       <td class="num">${fmt(p.market_probability, 3)}</td>
+       <td class="num">${fmt(p.confidence, 2)}</td>
        <td>${fmtDate(p.created_at)}</td></tr>`
     ).join("");
   };
@@ -159,12 +196,13 @@
   PMBot.renderPredictionsFull = function (data) {
     const tbody = document.getElementById("tbl-predictions-full");
     if (!tbody) return;
+    if (!data.length) { tbody.innerHTML = emptyRow(8, "No predictions yet — they're created during the Predict step."); return; }
     tbody.innerHTML = data.map((p) =>
-      `<tr><td>${escapeHtml(p.market_title)}</td>
+      `<tr><td class="q" title="${escapeAttr(p.market_title)}">${escapeHtml(p.market_title)}</td>
        <td><span class="badge">${p.platform}</span></td>
-       <td>${fmt(p.estimated_probability, 3)}</td>
-       <td>${fmt(p.market_probability, 3)}</td>
-       <td>${fmt(p.confidence, 2)}</td>
+       <td class="num">${fmt(p.estimated_probability, 3)}</td>
+       <td class="num">${fmt(p.market_probability, 3)}</td>
+       <td class="num">${fmt(p.confidence, 2)}</td>
        <td>${escapeHtml(p.bull_case || "")}</td>
        <td>${escapeHtml(p.bear_case || "")}</td>
        <td>${fmtDate(p.created_at)}</td></tr>`
@@ -174,16 +212,18 @@
   PMBot.renderResearch = function (data) {
     const root = document.getElementById("research-list");
     if (!root) return;
-    root.innerHTML = data.map((r) => `
-      <div class="research-card">
-        <h3>${escapeHtml(r.market_title)}</h3>
-        <div class="muted">${fmtDate(r.created_at)}</div>
+    if (!data.length) { root.innerHTML = `<p class="muted">No research briefs yet.</p>`; return; }
+    const q = (document.getElementById("research-q")?.value || "").toLowerCase();
+    const filtered = q ? data.filter((r) => (r.market_title || "").toLowerCase().includes(q)) : data;
+    root.innerHTML = filtered.map((r) => `
+      <details class="research-card" ${q ? "open" : ""}>
+        <summary><strong>${escapeHtml(r.market_title)}</strong> <span class="muted">· ${fmtDate(r.created_at)}</span></summary>
         <p>${escapeHtml(r.summary)}</p>
         <div class="narratives">
           <div><strong>Bull:</strong> ${escapeHtml(r.bull_narrative)}</div>
           <div><strong>Bear:</strong> ${escapeHtml(r.bear_narrative)}</div>
         </div>
-      </div>
+      </details>
     `).join("");
   };
 
@@ -191,19 +231,24 @@
     const tbody = document.querySelector(sel);
     if (!tbody) return;
     if (sel === "#tbl-open") data = data.filter((t) => t.status === "OPEN");
+    if (!data.length) {
+      const cols = sel === "#tbl-open" ? 13 : 15;
+      tbody.innerHTML = emptyRow(cols, sel === "#tbl-open" ? "No open positions." : "No closed positions yet.");
+      return;
+    }
     tbody.innerHTML = data.map((t) =>
-      `<tr><td>${escapeHtml(t.market_title)}</td>
+      `<tr><td class="q" title="${escapeAttr(t.market_title)}">${escapeHtml(t.market_title)}</td>
        <td><span class="badge">${t.platform}</span></td>
        <td><span class="badge ${t.side === 'YES' ? 'green' : 'red'}">${t.side}</span></td>
-       <td>${fmt(t.entry_price, 3)}</td>
-       <td>${fmt(sel === "#tbl-closed" ? t.exit_price : t.current_price, 3)}</td>
-       <td>${fmt(t.estimated_probability, 3)}</td>
-       <td>${fmt(t.market_probability, 3)}</td>
-       <td>${fmt(t.edge, 3)}</td>
-       <td>${fmt(t.confidence, 2)}</td>
-       <td>${fmt(t.size, 2)}</td>
-       <td class="${pnlClass(t.unrealized_pnl)}">${fmt(t.unrealized_pnl, 2)}</td>
-       <td class="${pnlClass(t.realized_pnl)}">${fmt(t.realized_pnl, 2)}</td>
+       <td class="num">${fmt(t.entry_price, 3)}</td>
+       <td class="num">${fmt(sel === "#tbl-closed" ? t.exit_price : t.current_price, 3)}</td>
+       <td class="num">${fmt(t.estimated_probability, 3)}</td>
+       <td class="num">${fmt(t.market_probability, 3)}</td>
+       <td class="num">${fmt(t.edge, 3)}</td>
+       <td class="num">${fmt(t.confidence, 2)}</td>
+       <td class="num">${fmt(t.size, 2)}</td>
+       <td class="num ${pnlClass(t.unrealized_pnl)}">${fmt(t.unrealized_pnl, 2)}</td>
+       <td class="num ${pnlClass(t.realized_pnl)}">${fmt(t.realized_pnl, 2)}</td>
        <td><span class="badge ${t.status === 'OPEN' ? 'amber' : ''}">${t.status}</span></td>
        <td>${fmtDate(t.opened_at)}</td>
        <td>${fmtDate(t.closed_at)}</td></tr>`
@@ -221,9 +266,9 @@
     const tbody = document.getElementById("tbl-calibration");
     if (tbody) {
       tbody.innerHTML = (d.calibration || []).map((c) =>
-        `<tr><td>${c.bin}</td><td>${fmt(c.predicted, 2)}</td>
-         <td>${c.actual === null ? "—" : fmt(c.actual, 2)}</td>
-         <td>${c.n}</td></tr>`
+        `<tr><td class="num">${c.bin}</td><td class="num">${fmt(c.predicted, 2)}</td>
+         <td class="num">${c.actual === null ? "—" : fmt(c.actual, 2)}</td>
+         <td class="num">${c.n}</td></tr>`
       ).join("");
     }
     drawPnlChart(d.cumulative_pnl || []);
@@ -234,12 +279,24 @@
     if (!canvas || !window.Chart) return;
     const labels = series.map((s) => s.t);
     const data = series.map((s) => s.pnl);
-    if (pnlChart) { pnlChart.data.labels = labels; pnlChart.data.datasets[0].data = data; pnlChart.update(); return; }
+    if (pnlChart && pnlChart.canvas !== canvas) {
+      try { pnlChart.destroy(); } catch (_) {}
+      pnlChart = null;
+    }
+    if (pnlChart) {
+      pnlChart.data.labels = labels;
+      pnlChart.data.datasets[0].data = data;
+      pnlChart.update("none");
+      return;
+    }
     pnlChart = new Chart(canvas, {
       type: "line",
-      data: { labels, datasets: [{ label: "Cumulative P/L", data, borderColor: "#22d3ee", tension: 0.2, fill: false }] },
+      data: { labels, datasets: [{ label: "Cumulative P/L", data, borderColor: "#22d3ee", tension: 0.2, fill: false, pointRadius: 0 }] },
       options: {
-        scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } },
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        scales: { x: { ticks: { color: "#94a3b8", maxTicksLimit: 8 } }, y: { ticks: { color: "#94a3b8" } } },
         plugins: { legend: { labels: { color: "#e5e7eb" } } },
       },
     });
@@ -262,6 +319,9 @@
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;");
   }
+  function escapeAttr(s) { return escapeHtml(s); }
+
+  document.addEventListener("DOMContentLoaded", startLivePill);
 
   window.PMBot = PMBot;
 })();
