@@ -28,7 +28,7 @@ templates = Jinja2Templates(directory="src/templates")
 def login_page(request: Request, user: User | None = Depends(current_user_optional)):
     if user is not None:
         return RedirectResponse("/", status_code=302)
-    return templates.TemplateResponse("login.html", {"request": request, "error": None})
+    return templates.TemplateResponse(request, "login.html", {"error": None})
 
 
 @router.post("/login")
@@ -42,12 +42,12 @@ def login(
         form = LoginForm(email=email, password=password)
     except ValidationError:
         return templates.TemplateResponse(
-            "login.html", {"request": request, "error": "Invalid email or password."}, status_code=400
+            request, "login.html", {"error": "Invalid email or password."}, status_code=400
         )
     user = authenticate(db, form.email, form.password)
     if user is None:
         return templates.TemplateResponse(
-            "login.html", {"request": request, "error": "Invalid email or password."}, status_code=401
+            request, "login.html", {"error": "Invalid email or password."}, status_code=401
         )
     login_user(request, user)
     touch_last_login(db, user)
@@ -58,7 +58,7 @@ def login(
 def register_page(request: Request, user: User | None = Depends(current_user_optional)):
     if user is not None:
         return RedirectResponse("/", status_code=302)
-    return templates.TemplateResponse("register.html", {"request": request, "error": None})
+    return templates.TemplateResponse(request, "register.html", {"error": None})
 
 
 @router.post("/register")
@@ -73,15 +73,16 @@ def register(
     except ValidationError as exc:
         msg = "; ".join(e["msg"] for e in exc.errors())
         return templates.TemplateResponse(
-            "register.html", {"request": request, "error": msg}, status_code=400
+            request, "register.html", {"error": msg}, status_code=400
         )
 
     normalized = form.email.lower().strip()
     existing = db.scalar(select(User).where(User.email == normalized))
     if existing is not None:
         return templates.TemplateResponse(
+            request,
             "register.html",
-            {"request": request, "error": "An account with that email already exists."},
+            {"error": "An account with that email already exists."},
             status_code=409,
         )
 

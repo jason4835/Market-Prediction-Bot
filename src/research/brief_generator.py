@@ -47,7 +47,10 @@ def _llm_brief(question: str, articles: list[dict]) -> dict | None:
         return None
 
     template = _load_prompt()
-    user_msg = template.format(question=question, articles=wrap_untrusted(articles))
+    user_msg = (
+        template.replace("{question}", question)
+        .replace("{articles}", wrap_untrusted(articles))
+    )
 
     try:
         client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)

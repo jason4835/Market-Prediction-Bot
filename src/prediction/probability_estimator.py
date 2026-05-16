@@ -75,11 +75,11 @@ def estimate(
         f"summary: {brief.summary}\nbull: {brief.bull_narrative}\nbear: {brief.bear_narrative}"
     )
     template = _load_prompt()
-    user_msg = template.format(
-        question=market.question,
-        yes_price=f"{market.yes_price:.4f}",
-        brief=brief_text,
-        historical_context=historical_context or "(none)",
+    user_msg = (
+        template.replace("{question}", market.question)
+        .replace("{yes_price}", f"{market.yes_price:.4f}")
+        .replace("{brief}", brief_text)
+        .replace("{historical_context}", historical_context or "(none)")
     )
 
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
