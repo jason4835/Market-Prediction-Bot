@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -11,6 +12,11 @@ from src.utils.logging import get_logger
 from src.utils.time import local_now
 
 log = get_logger(__name__)
+
+# Serializes PaperAccount writes across scheduler jobs (full_cycle vs
+# quick_refresh) so peak_balance / daily_baseline can't be clobbered by
+# interleaved read-modify-write cycles.
+_ACCOUNT_LOCK = threading.Lock()
 
 
 def _contracts(size_dollars: float, entry_price: float) -> float:
@@ -62,7 +68,6 @@ def open_trade(
         "Opened paper trade #%d %s on market %d @ %.3f size=%.2f edge=%.3f",
         trade.id, trade.side, market.id, trade.entry_price, trade.size, trade.edge,
     )
-    mark_to_market(db)
     return trade
 
 
@@ -79,12 +84,14 @@ def close_trade(db: Session, trade_id: int, exit_price: float) -> PaperTrade | N
     trade.closed_at = local_now()
     db.add(trade)
     db.commit()
-    mark_to_market(db)
     return trade
 
 
 def settle_expired(db: Session) -> int:
-    """Close positions whose markets have expired, using last known price."""
+    """Close positions whose markets have expired, using last known price.
+
+    Caller is responsible for invoking mark_to_market() afterwards.
+    """
     now = local_now()
     open_trades = db.scalars(select(PaperTrade).where(PaperTrade.status == "OPEN")).all()
     closed = 0
@@ -97,47 +104,52 @@ def settle_expired(db: Session) -> int:
 
 
 def mark_to_market(db: Session) -> None:
-    """Refresh unrealized PnL on open trades and update PaperAccount aggregates."""
-    open_trades = db.scalars(select(PaperTrade).where(PaperTrade.status == "OPEN")).all()
-    total_unrealized = 0.0
-    for t in open_trades:
-        market = db.get(Market, t.market_id)
-        if market is None:
-            continue
-        # Use latest market YES price; "current" for the side is implied.
-        t.current_price = market.yes_price if t.side == "YES" else market.no_price
-        pnl_per_unit = _pnl_per_unit(
-            t.side, t.entry_price, market.yes_price if t.side == "YES" else market.no_price
+    """Refresh unrealized PnL on open trades and update PaperAccount aggregates.
+
+    Serialized via _ACCOUNT_LOCK so concurrent scheduler jobs can't clobber
+    peak_balance / daily_baseline / drawdown with interleaved read-modify-write.
+    """
+    with _ACCOUNT_LOCK:
+        open_trades = db.scalars(select(PaperTrade).where(PaperTrade.status == "OPEN")).all()
+        total_unrealized = 0.0
+        for t in open_trades:
+            market = db.get(Market, t.market_id)
+            if market is None:
+                continue
+            # Use latest market YES price; "current" for the side is implied.
+            t.current_price = market.yes_price if t.side == "YES" else market.no_price
+            pnl_per_unit = _pnl_per_unit(
+                t.side, t.entry_price, market.yes_price if t.side == "YES" else market.no_price
+            )
+            t.unrealized_pnl = pnl_per_unit * t.size
+            total_unrealized += t.unrealized_pnl
+            db.add(t)
+
+        total_realized = float(
+            db.scalar(select(func.coalesce(func.sum(PaperTrade.realized_pnl), 0.0))) or 0.0
         )
-        t.unrealized_pnl = pnl_per_unit * t.size
-        total_unrealized += t.unrealized_pnl
-        db.add(t)
 
-    total_realized = float(
-        db.scalar(select(func.coalesce(func.sum(PaperTrade.realized_pnl), 0.0))) or 0.0
-    )
+        account = db.scalar(select(PaperAccount).limit(1))
+        if account is None:
+            return
+        account.realized_pnl = total_realized
+        account.unrealized_pnl = total_unrealized
+        account.current_balance = account.starting_balance + total_realized + total_unrealized
 
-    account = db.scalar(select(PaperAccount).limit(1))
-    if account is None:
-        return
-    account.realized_pnl = total_realized
-    account.unrealized_pnl = total_unrealized
-    account.current_balance = account.starting_balance + total_realized + total_unrealized
+        # Daily P/L: true 24h equity change including unrealized. Reset baseline at
+        # LOCAL midnight boundary.
+        today_iso = local_now().strftime("%Y-%m-%d")
+        if account.daily_baseline_date != today_iso:
+            account.daily_baseline_date = today_iso
+            account.daily_baseline_balance = account.current_balance
+        account.daily_pnl = account.current_balance - account.daily_baseline_balance
 
-    # Daily P/L: true 24h equity change including unrealized. Reset baseline at
-    # LOCAL midnight boundary.
-    today_iso = local_now().strftime("%Y-%m-%d")
-    if account.daily_baseline_date != today_iso:
-        account.daily_baseline_date = today_iso
-        account.daily_baseline_balance = account.current_balance
-    account.daily_pnl = account.current_balance - account.daily_baseline_balance
-
-    if account.current_balance > account.peak_balance:
-        account.peak_balance = account.current_balance
-    if account.peak_balance > 0:
-        dd = (account.peak_balance - account.current_balance) / account.peak_balance
-        if dd > account.max_drawdown:
-            account.max_drawdown = dd
-    account.last_updated = local_now()
-    db.add(account)
-    db.commit()
+        if account.current_balance > account.peak_balance:
+            account.peak_balance = account.current_balance
+        if account.peak_balance > 0:
+            dd = (account.peak_balance - account.current_balance) / account.peak_balance
+            if dd > account.max_drawdown:
+                account.max_drawdown = dd
+        account.last_updated = local_now()
+        db.add(account)
+        db.commit()

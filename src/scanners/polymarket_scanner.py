@@ -25,13 +25,20 @@ def _to_float(v: Any, default: float = 0.0) -> float:
 
 
 def _parse_iso(v: Any) -> datetime | None:
-    """Parse Polymarket ISO timestamps (always UTC) and convert to naive local."""
+    """Parse Polymarket ISO timestamps (Gamma sends UTC) and convert to naive local.
+
+    Defensive: if the string is naive (no Z, no offset), assume UTC rather than
+    silently treating it as local — Polymarket has never been observed to send
+    naive timestamps, but the consequence of guessing wrong is bad.
+    """
     if not v:
         return None
     try:
+        from zoneinfo import ZoneInfo
+
         dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
         if dt.tzinfo is None:
-            return dt
+            dt = dt.replace(tzinfo=ZoneInfo("UTC"))
         return dt.astimezone(get_local_tz()).replace(tzinfo=None)
     except (TypeError, ValueError):
         return None

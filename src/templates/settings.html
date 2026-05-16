@@ -3,64 +3,79 @@
 {% block content %}
 <h1>Settings</h1>
 <p class="muted">These override the matching env defaults. Values are pre-filled from the database; edit and save.</p>
+
 <form id="settings-form" class="settings-form">
-  <label>Scan interval (minutes)
-    <input type="number" name="scan_interval_minutes" min="1" />
-    <small class="hint">How often the scheduler runs the full pipeline.</small>
-  </label>
-  <label>Max markets to research
-    <input type="number" name="max_markets_to_research" min="1" />
-    <small class="hint">Top-N by opportunity score per cycle.</small>
-  </label>
-  <label>Min edge
-    <input type="number" step="0.001" name="min_edge" />
-    <small class="hint">e.g. 0.04 = 4 cents of edge required to trade.</small>
-  </label>
-  <label>Min confidence
-    <input type="number" step="0.01" name="min_confidence" />
-    <small class="hint">0–1. Claude must report at least this confidence.</small>
-  </label>
-  <label>Starting balance ($)
-    <input type="number" step="0.01" name="starting_balance" />
-    <small class="hint">Resets on next paper-account seed.</small>
-  </label>
-  <label>Max position %
-    <input type="number" step="0.001" name="max_position_pct" />
-    <small class="hint">e.g. 0.05 = 5% of bankroll per trade.</small>
-  </label>
-  <label>Max total exposure %
-    <input type="number" step="0.001" name="max_total_exposure_pct" />
-    <small class="hint">e.g. 0.5 = sum of open trades capped at 50% bankroll.</small>
-  </label>
-  <label>Max concurrent positions
-    <input type="number" min="1" name="max_concurrent_positions" />
-    <small class="hint">Hard cap on simultaneous open trades.</small>
-  </label>
-  <label>Daily loss limit %
-    <input type="number" step="0.001" name="daily_loss_limit_pct" />
-    <small class="hint">e.g. 0.15 = stop opening trades after 15% loss today.</small>
-  </label>
-  <label>Max drawdown %
-    <input type="number" step="0.001" name="max_drawdown_pct" />
-    <small class="hint">Halt new trades when down this much from peak.</small>
-  </label>
-  <label>Watchlist min edge
-    <input type="number" step="0.001" name="watchlist_min_edge" />
-    <small class="hint">Softer than min_edge. Below this, signal is dropped entirely.</small>
-  </label>
-  <label>Watchlist confidence threshold
-    <input type="number" step="0.01" name="watchlist_confidence_threshold" />
-    <small class="hint">Softer than min_confidence. 0–1.</small>
-  </label>
-  <label>Watchlist expiration (hours)
-    <input type="number" min="1" name="watchlist_expiration_hours" />
-    <small class="hint">How long a signal stays ACTIVE before auto-expiring.</small>
-  </label>
-  <label>Cooldown (minutes)
-    <input type="number" min="0" name="cooldown_minutes" />
-    <small class="hint">Skip re-briefing / re-predicting a market within this window. 60 = once per hour per market.</small>
-  </label>
-  <button type="submit" class="btn primary">Save</button>
+  <fieldset>
+    <legend>Scheduler</legend>
+    <label>Scan interval (minutes)
+      <input type="number" name="scan_interval_minutes" min="1" />
+      <small class="hint">How often the full pipeline runs.</small>
+    </label>
+    <label>Max markets to research
+      <input type="number" name="max_markets_to_research" min="1" />
+      <small class="hint">Top-N by opportunity score per cycle.</small>
+    </label>
+    <label>Cooldown (minutes)
+      <input type="number" min="0" name="cooldown_minutes" />
+      <small class="hint">Skip re-briefing / re-predicting a market within this window.</small>
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Trade thresholds &amp; risk</legend>
+    <label>Min edge
+      <input type="number" step="0.001" name="min_edge" />
+      <small class="hint">e.g. 0.04 = 4¢ of edge required to open a trade.</small>
+    </label>
+    <label>Min confidence
+      <input type="number" step="0.01" name="min_confidence" />
+      <small class="hint">0–1. Claude must report at least this confidence.</small>
+    </label>
+    <label>Starting balance ($)
+      <input type="number" step="0.01" name="starting_balance" />
+      <small class="hint">Resets on next paper-account seed.</small>
+    </label>
+    <label>Max position %
+      <input type="number" step="0.001" name="max_position_pct" />
+      <small class="hint">e.g. 0.05 = 5% of bankroll per trade.</small>
+    </label>
+    <label>Max total exposure %
+      <input type="number" step="0.001" name="max_total_exposure_pct" />
+      <small class="hint">e.g. 0.5 = open trades capped at 50% bankroll.</small>
+    </label>
+    <label>Max concurrent positions
+      <input type="number" min="1" name="max_concurrent_positions" />
+      <small class="hint">Hard cap on simultaneous open trades.</small>
+    </label>
+    <label>Daily loss limit %
+      <input type="number" step="0.001" name="daily_loss_limit_pct" />
+      <small class="hint">e.g. 0.15 = stop trading after 15% loss today.</small>
+    </label>
+    <label>Max drawdown %
+      <input type="number" step="0.001" name="max_drawdown_pct" />
+      <small class="hint">Halt new trades when down this much from peak.</small>
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Watchlist</legend>
+    <label>Watchlist min edge
+      <input type="number" step="0.001" name="watchlist_min_edge" />
+      <small class="hint">Softer than min_edge. Below this, signal is dropped.</small>
+    </label>
+    <label>Watchlist confidence threshold
+      <input type="number" step="0.01" name="watchlist_confidence_threshold" />
+      <small class="hint">Softer than min_confidence. 0–1.</small>
+    </label>
+    <label>Watchlist expiration (hours)
+      <input type="number" min="1" name="watchlist_expiration_hours" />
+      <small class="hint">How long a signal stays ACTIVE before auto-expiring.</small>
+    </label>
+  </fieldset>
+
+  <div class="settings-actions">
+    <button type="submit" class="btn primary">Save settings</button>
+  </div>
 </form>
 {% endblock %}
 {% block scripts %}

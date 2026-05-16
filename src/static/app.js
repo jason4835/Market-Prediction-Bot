@@ -25,20 +25,49 @@
   }
 
   function flash(msg, isError) {
-    const el = document.getElementById("flash");
-    if (!el) return;
-    el.textContent = msg;
-    el.classList.toggle("error", !!isError);
-    el.hidden = false;
-    setTimeout(() => { el.hidden = true; }, 4000);
+    const stack = document.getElementById("flash-stack");
+    if (!stack) return;
+    const node = document.createElement("div");
+    node.className = "flash" + (isError ? " error" : "");
+    const body = document.createElement("div");
+    body.className = "body";
+    body.textContent = msg;
+    const close = document.createElement("button");
+    close.className = "close";
+    close.type = "button";
+    close.setAttribute("aria-label", "Dismiss");
+    close.textContent = "×";
+    close.addEventListener("click", () => node.remove());
+    node.append(body, close);
+    stack.appendChild(node);
+    // Errors stay until dismissed; success auto-clears.
+    if (!isError) setTimeout(() => node.remove(), 6000);
+    // Cap stack at 5 to avoid runaway pileup.
+    while (stack.children.length > 5) stack.firstChild.remove();
   }
 
   function emptyRow(cols, msg) {
     return `<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
   }
 
+  function setCount(captionId, shown, total) {
+    const el = document.getElementById(captionId);
+    if (!el) return;
+    el.textContent = (total !== undefined && total !== shown)
+      ? `Showing ${shown} of ${total}`
+      : `${shown} row${shown === 1 ? "" : "s"}`;
+  }
+
   PMBot.fmt = fmt;
   PMBot.fmtPct = fmtPct;
+
+  const POLLER_BY_URL = new Map();
+  let consecutiveFails = 0;
+
+  function setConnBanner(show) {
+    const el = document.getElementById("conn-banner");
+    if (el) el.hidden = !show;
+  }
 
   PMBot.pollEndpoint = function (url, renderer, intervalMs) {
     async function tick() {
@@ -49,13 +78,40 @@
         const data = await r.json();
         renderer(data);
         lastPollOk = Date.now();
+        consecutiveFails = 0;
+        setConnBanner(false);
       } catch (e) {
+        consecutiveFails++;
+        if (consecutiveFails >= 3) setConnBanner(true);
         console.warn("poll", url, e);
       }
     }
     tick();
-    POLLERS.push(setInterval(tick, intervalMs));
+    const handle = setInterval(tick, intervalMs);
+    POLLERS.push(handle);
+    POLLER_BY_URL.set(url, tick); // expose for re-trigger after a control click
   };
+
+  // Map control endpoints → polling endpoints that should refresh immediately.
+  const ACTION_REFRESH = {
+    "/api/run-scan": ["/api/markets", "/api/status"],
+    "/api/run-research": ["/api/research", "/api/status"],
+    "/api/run-prediction": ["/api/predictions", "/api/status"],
+    "/api/run-cycle": ["/api/account", "/api/markets", "/api/predictions", "/api/status"],
+    "/api/pause": ["/api/status"],
+    "/api/resume": ["/api/status"],
+    "/api/kill-switch": ["/api/status"],
+    "/api/clear-kill-switch": ["/api/status"],
+    "/api/close-duplicates": ["/api/positions?status=open", "/api/watchlist/active", "/api/account"],
+  };
+
+  function refreshAfter(actionUrl) {
+    const urls = ACTION_REFRESH[actionUrl] || [];
+    urls.forEach((u) => {
+      const ticker = POLLER_BY_URL.get(u);
+      if (ticker) setTimeout(ticker, 250);
+    });
+  }
 
   // Live status pill: green when polled within 15s, stale red after 30s
   function startLivePill() {
@@ -74,19 +130,30 @@
       btn.addEventListener("click", async () => {
         const confirmMsg = btn.dataset.confirm;
         if (confirmMsg && !window.confirm(confirmMsg)) return;
+        const originalLabel = btn.textContent;
         btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span>${escapeHtml(originalLabel)}`;
         try {
           const r = await fetch(btn.dataset.action, { method: "POST", credentials: "same-origin" });
           const data = await r.json().catch(() => ({}));
           if (!r.ok) {
             flash(data.detail || ("Request failed: " + r.status), true);
           } else {
-            flash("OK · " + btn.textContent.trim());
+            // Show server-supplied detail when available, otherwise the button label
+            let msg = "OK · " + originalLabel.trim();
+            if (typeof data.closed_trades === "number" || typeof data.expired_signals === "number") {
+              msg = `OK · closed ${data.closed_trades || 0} duplicate trade(s), expired ${data.expired_signals || 0} signal(s)`;
+            }
+            flash(msg);
+            refreshAfter(btn.dataset.action);
           }
         } catch (e) {
           flash(String(e), true);
         } finally {
-          setTimeout(() => { btn.disabled = false; }, 800);
+          setTimeout(() => {
+            btn.disabled = false;
+            btn.textContent = originalLabel;
+          }, 600);
         }
       });
     });
@@ -136,6 +203,12 @@
     }
     const nxt = document.getElementById("stat-next");
     if (nxt) nxt.textContent = data.next_cycle_at ? fmtDate(data.next_cycle_at) : "—";
+
+    // Tab title indicator
+    const baseTitle = document.title.replace(/^[●◯•]\s*/, "");
+    if (data.kill_switch) document.title = "● " + baseTitle;
+    else if (data.paused) document.title = "◯ " + baseTitle;
+    else document.title = baseTitle;
   };
 
   PMBot.renderAccount = function (d) {
@@ -174,7 +247,11 @@
   PMBot.renderMarketsFull = function (data) {
     const tbody = document.getElementById("tbl-markets-full");
     if (!tbody) return;
-    if (!data.length) { tbody.innerHTML = emptyRow(9, "No markets yet."); return; }
+    setCount("markets-count", data.length);
+    const newest = data.reduce((a, m) => (a && (a.fetched_at || "") >= (m.fetched_at || "") ? a : m), null);
+    const updatedEl = document.getElementById("markets-updated");
+    if (updatedEl) updatedEl.textContent = newest ? fmtDate(newest.fetched_at) : "—";
+    if (!data.length) { tbody.innerHTML = emptyRow(9, "No markets yet — click Run scan."); return; }
     tbody.innerHTML = data.map((m) =>
       `<tr><td><span class="badge">${m.source}</span></td>
        <td class="q" title="${escapeAttr(m.question)}">${escapeHtml(m.question)}</td>
@@ -236,6 +313,7 @@
     const tbody = document.querySelector(sel);
     if (!tbody) return;
     if (sel === "#tbl-open") data = data.filter((t) => t.status === "OPEN");
+    setCount(sel === "#tbl-open" ? "open-count" : "closed-count", data.length);
     if (!data.length) {
       const cols = sel === "#tbl-open" ? 13 : 15;
       tbody.innerHTML = emptyRow(cols, sel === "#tbl-open" ? "No open positions." : "No closed positions yet.");
@@ -254,16 +332,24 @@
        <td class="num">${fmt(t.size, 2)}</td>
        <td class="num ${pnlClass(t.unrealized_pnl)}">${fmt(t.unrealized_pnl, 2)}</td>
        <td class="num ${pnlClass(t.realized_pnl)}">${fmt(t.realized_pnl, 2)}</td>
-       <td><span class="badge ${t.status === 'OPEN' ? 'amber' : ''}">${t.status}</span></td>
+       <td>${statusBadge(t.status)}</td>
        <td>${fmtDate(t.opened_at)}</td>
        <td>${fmtDate(t.closed_at)}</td></tr>`
     ).join("");
   };
 
   function statusBadge(status) {
-    const cls = status === "PROMOTED" ? "green" : status === "EXPIRED" ? "" : "amber";
-    const label = status === "PROMOTED" ? "PROMOTED" : status === "EXPIRED" ? "EXPIRED" : "ACTIVE";
-    return `<span class="badge ${cls}">${label}</span>`;
+    // Unified across pages: amber = in-progress, green = resolved-positive,
+    // muted = resolved-neutral, red = halted.
+    const map = {
+      ACTIVE: "amber",
+      OPEN: "amber",
+      PROMOTED: "green",
+      CLOSED: "muted",
+      EXPIRED: "muted",
+    };
+    const cls = map[status] || "muted";
+    return `<span class="badge ${cls}">${status}</span>`;
   }
 
   PMBot.renderWatchlistActive = function (data) {

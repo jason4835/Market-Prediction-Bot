@@ -40,7 +40,108 @@ a:hover { text-decoration: underline; }
 .container { padding: 24px; max-width: 1400px; margin: 0 auto; }
 
 h1, h2 { color: var(--text); }
-h2 { margin-top: 28px; }
+h1 { font-size: 24px; font-weight: 600; margin: 0 0 16px; }
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  margin: 0 0 14px;
+}
+section { margin-top: 32px; }
+section + section { margin-top: 36px; }
+
+/* Card section subheads */
+.card-section-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  margin: 18px 0 8px;
+}
+.card-section-label:first-child { margin-top: 0; }
+
+/* Focus visibility for keyboard users */
+.btn:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Row striping */
+table.data tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.018); }
+
+/* Table caption */
+.table-caption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.table-caption .last-updated { font-variant-numeric: tabular-nums; }
+
+/* Dark scrollbar */
+.table-wrap::-webkit-scrollbar { height: 10px; width: 10px; }
+.table-wrap::-webkit-scrollbar-thumb { background: var(--panel-2); border-radius: 6px; border: 2px solid var(--panel); }
+.table-wrap::-webkit-scrollbar-track { background: var(--panel); }
+
+/* Responsive nav */
+@media (max-width: 900px) {
+  .topnav .user-email { display: none; }
+  .topnav { overflow-x: auto; padding: 8px 12px; }
+  .topnav a { padding: 6px 8px; white-space: nowrap; }
+  .container { padding: 14px; }
+}
+
+/* Inline button spinner */
+.btn .spinner {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  margin-right: 6px;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Muted badge variant for EXPIRED / CLOSED */
+.badge.muted { background: rgba(148,163,184,0.10); border-color: var(--border); color: var(--muted); }
+
+/* Connection-lost banner */
+.conn-banner {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--red);
+  color: white;
+  padding: 8px 14px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+/* Flash stack */
+#flash-stack { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.flash {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(34,211,238,0.12);
+  border: 1px solid var(--accent);
+  padding: 10px 14px;
+  border-radius: 6px;
+}
+.flash.error { background: rgba(239,68,68,0.12); border-color: var(--red); color: var(--red); }
+.flash .body { flex: 1; }
+.flash .close { background: transparent; border: 0; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; }
+.flash .close:hover { opacity: 0.7; }
 
 .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .btn {
@@ -138,13 +239,42 @@ table.data tr:hover td { background: rgba(34,211,238,0.05); }
 .auth-card .btn { width: 100%; margin-top: 8px; }
 .auth-card .error { background: rgba(239,68,68,0.12); border: 1px solid var(--red); color: var(--red); padding: 10px; border-radius: 6px; }
 
-.settings-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; max-width: 900px; }
-.settings-form label { color: var(--muted); font-size: 12px; text-transform: uppercase; }
-.settings-form input { display: block; width: 100%; padding: 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); margin-top: 4px; }
-.settings-form button { grid-column: 1 / -1; max-width: 200px; }
+.settings-form { display: block; max-width: 1100px; }
+.settings-form fieldset {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px 18px 18px;
+  margin: 0 0 18px;
+  background: var(--panel);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+.settings-form legend {
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--accent);
+}
+.settings-form label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.3px; }
+.settings-form input {
+  display: block; width: 100%; padding: 8px;
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text); margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.settings-actions {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+  padding: 12px 0 4px;
+  display: flex;
+  justify-content: flex-end;
+}
 
-.flash { background: rgba(34,211,238,0.12); border: 1px solid var(--accent); padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
-.flash.error { background: rgba(239,68,68,0.12); border-color: var(--red); color: var(--red); }
+/* (legacy .flash rules consolidated above) */
 
 /* Empty state for tables */
 table.data td.empty { text-align: center; padding: 22px; color: var(--muted); }
@@ -178,4 +308,5 @@ table.data td.q { max-width: 380px; white-space: nowrap; overflow: hidden; text-
 .live-pill.stale { color: var(--red); border-color: var(--red); }
 
 /* Chart canvas wrapper for stable sizing */
-.chart-wrap { position: relative; height: 240px; }
+.chart-wrap { position: relative; height: 320px; }
+@media (min-width: 1200px) { .chart-wrap { height: 380px; } }

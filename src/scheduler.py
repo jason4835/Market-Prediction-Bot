@@ -198,7 +198,7 @@ def run_prediction_step(max_markets: Optional[int] = None) -> int:
                 if decision.approved:
                     trade = open_trade(db, market, pred, decision)
                     log.info("Trade opened: %s", decision.reason)
-                    _maybe_promote_watchlist(db, market.id, trade.id)
+                    _maybe_promote_watchlist(db, market.id, decision.side, trade.id)
                 else:
                     log.info(
                         "Trade SKIPPED for market %s (%s): %s",
@@ -208,6 +208,10 @@ def run_prediction_step(max_markets: Optional[int] = None) -> int:
                 count += 1
             except Exception as exc:
                 log.exception("Prediction failed for market %s: %s", market.id, exc)
+
+        # Single mark-to-market refresh after the loop (instead of one per
+        # trade open/close, which was N×N and racy).
+        mark_to_market(db)
     return count
 
 
@@ -293,12 +297,16 @@ def _maybe_create_watchlist_signal(db, market: Market, pred: Prediction, skip_re
     )
 
 
-def _maybe_promote_watchlist(db, market_id: int, paper_trade_id: int) -> None:
-    """When a trade opens, mark any active watchlist signals for that market as promoted."""
+def _maybe_promote_watchlist(db, market_id: int, side: str, paper_trade_id: int) -> None:
+    """When a trade opens, mark only same-side ACTIVE watchlist signals for the
+    market as promoted. Opposite-side signals (e.g. holding YES, signal was NO)
+    remain ACTIVE and informational.
+    """
     rows = list(
         db.scalars(
             select(WatchlistSignal).where(
                 WatchlistSignal.market_id == market_id,
+                WatchlistSignal.side == side,
                 WatchlistSignal.status == "ACTIVE",
                 WatchlistSignal.promoted_to_trade.is_(False),
             )
@@ -312,7 +320,10 @@ def _maybe_promote_watchlist(db, market_id: int, paper_trade_id: int) -> None:
         sig.status = "PROMOTED"
         db.add(sig)
     db.commit()
-    log.info("Promoted %d watchlist signal(s) for market %s to trade %s", len(rows), market_id, paper_trade_id)
+    log.info(
+        "Promoted %d watchlist signal(s) for market %s side %s to trade %s",
+        len(rows), market_id, side, paper_trade_id,
+    )
 
 
 def expire_watchlist_signals() -> int:

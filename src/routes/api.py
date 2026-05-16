@@ -251,6 +251,19 @@ def _dedupe_signals_per_market_side(rows):
     return out
 
 
+def _open_position_keys(db: Session) -> set[tuple[int, str]]:
+    """Return {(market_id, side)} for currently held OPEN positions.
+
+    Used to auto-hide ACTIVE watchlist signals that match an existing position.
+    Opposite-side signals stay visible — they're real opportunities on the
+    other half of a market we're already in.
+    """
+    rows = db.execute(
+        select(PaperTrade.market_id, PaperTrade.side).where(PaperTrade.status == "OPEN")
+    ).all()
+    return {(int(mid), str(side)) for (mid, side) in rows}
+
+
 @router.get("/watchlist")
 def api_watchlist(
     limit: int = 200,
@@ -262,6 +275,13 @@ def api_watchlist(
         db.scalars(select(WatchlistSignal).order_by(desc(WatchlistSignal.created_at)).limit(fetch_n)).all()
     )
     if not all:
+        # Hide ACTIVE signals that match a currently open (market, side); keep
+        # PROMOTED/EXPIRED and any opposite-side signals visible.
+        held = _open_position_keys(db)
+        rows = [
+            s for s in rows
+            if not (s.status == "ACTIVE" and (s.market_id, s.side) in held)
+        ]
         rows = _dedupe_signals_per_market_side(rows)[:limit]
     return [_signal_dict(s) for s in rows]
 
@@ -282,6 +302,8 @@ def api_watchlist_active(
         ).all()
     )
     if not all:
+        held = _open_position_keys(db)
+        rows = [s for s in rows if (s.market_id, s.side) not in held]
         # Dedupe by (market, side) then re-sort by edge desc
         rows = _dedupe_signals_per_market_side(rows)
         rows.sort(key=lambda s: s.edge, reverse=True)
@@ -314,7 +336,7 @@ def post_close_duplicates(db: Session = Depends(get_session)):
     """
     from collections import defaultdict
 
-    from src.paper_trading.paper_trade_engine import close_trade
+    from src.paper_trading.paper_trade_engine import close_trade, mark_to_market
 
     # Group open trades by market
     open_trades = list(
@@ -336,6 +358,8 @@ def post_close_duplicates(db: Session = Depends(get_session)):
             exit_price = market.yes_price if dup.side == "YES" else market.no_price
             close_trade(db, dup.id, exit_price)
             closed += 1
+    if closed:
+        mark_to_market(db)
 
     # Watchlist signal dedup — newest ACTIVE per (market, side) wins
     active_signals = list(

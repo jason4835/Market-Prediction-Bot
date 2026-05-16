@@ -121,7 +121,7 @@ def cumulative_pnl_series(db: Session) -> list[dict]:
     # unrealized P/L mixed in.
     now_pnl = float(account.realized_pnl) + float(account.unrealized_pnl)
     now_iso = (account.last_updated or local_now()).isoformat()
-    if not out or out[-1]["pnl"] != now_pnl:
+    if not out or abs(out[-1]["pnl"] - now_pnl) > 1e-6:
         out.append({"t": now_iso, "pnl": now_pnl})
     return out
 

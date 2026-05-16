@@ -26,8 +26,9 @@
   </nav>
   {% endif %}
 
+  <div id="conn-banner" class="conn-banner" hidden>Connection lost — retrying…</div>
   <main class="container">
-    <div id="flash" class="flash" hidden></div>
+    <div id="flash-stack"></div>
     {% block content %}{% endblock %}
   </main>
 
