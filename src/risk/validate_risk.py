@@ -74,7 +74,21 @@ def validate_and_size(
     if settings.bot_paused:
         return RiskDecision(False, side, 0.0, edge, price, "Bot is paused")
 
-    # 3. Edge / confidence thresholds
+    # 3. No duplicate positions on the same market (any side). Prevents
+    # stacking the same bet across cycles or hedging the other side.
+    existing = db.scalar(
+        select(PaperTrade.id).where(
+            PaperTrade.market_id == market.id,
+            PaperTrade.status == "OPEN",
+        )
+    )
+    if existing is not None:
+        return RiskDecision(
+            False, side, 0.0, edge, price,
+            f"Already have an open position on this market (trade #{existing})",
+        )
+
+    # 4. Edge / confidence thresholds
     if edge < settings.min_edge:
         return RiskDecision(False, side, 0.0, edge, price, f"Edge {edge:.3f} below min {settings.min_edge:.3f}")
     if prediction.confidence < settings.min_confidence:
