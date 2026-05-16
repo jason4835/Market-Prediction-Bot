@@ -157,6 +157,9 @@ class BotSettings(Base):
     watchlist_confidence_threshold: Mapped[float] = mapped_column(Float, default=0.45, nullable=False)
     watchlist_expiration_hours: Mapped[int] = mapped_column(Integer, default=24, nullable=False)
 
+    # Skip re-generating briefs / predictions for a market within this window.
+    cooldown_minutes: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+
     last_cycle_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     api_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)  # placeholder
 

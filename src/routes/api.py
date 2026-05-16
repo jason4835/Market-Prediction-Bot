@@ -329,6 +329,7 @@ def get_settings_route(db: Session = Depends(get_session)):
         "watchlist_min_edge": row.watchlist_min_edge,
         "watchlist_confidence_threshold": row.watchlist_confidence_threshold,
         "watchlist_expiration_hours": row.watchlist_expiration_hours,
+        "cooldown_minutes": row.cooldown_minutes,
         "bot_paused": row.bot_paused,
     }
 
@@ -352,6 +353,7 @@ def post_settings(payload: dict = Body(...), db: Session = Depends(get_session))
         "watchlist_min_edge": float,
         "watchlist_confidence_threshold": float,
         "watchlist_expiration_hours": int,
+        "cooldown_minutes": int,
         "bot_paused": bool,
     }
     for key, caster in editable.items():

@@ -99,12 +99,29 @@ def calibration_bins(trades: Iterable[PaperTrade], bins: int = 10) -> list[dict]
 
 
 def cumulative_pnl_series(db: Session) -> list[dict]:
-    trades = _closed_trades(db)
-    running = 0.0
+    """Live equity curve: starting_balance subtracted from snapshot balances, plus a
+    final 'now' point reflecting current realized + unrealized P/L. Returns one
+    point per PerformanceSnapshot (taken every full cycle) so the chart evolves
+    even before any trade closes.
+    """
+    account = db.scalar(select(PaperAccount).limit(1))
+    if account is None:
+        return []
+
+    start = float(account.starting_balance)
+    snaps = list(
+        db.scalars(select(PerformanceSnapshot).order_by(PerformanceSnapshot.taken_at)).all()
+    )
     out: list[dict] = []
-    for t in trades:
-        running += float(t.realized_pnl)
-        out.append({"t": t.closed_at.isoformat() if t.closed_at else "", "pnl": running})
+    for s in snaps:
+        out.append({"t": s.taken_at.isoformat() if s.taken_at else "", "pnl": float(s.balance) - start})
+
+    # Anchor a "now" point so the line extends to the current moment with live
+    # unrealized P/L mixed in.
+    now_pnl = float(account.realized_pnl) + float(account.unrealized_pnl)
+    now_iso = (account.last_updated or datetime.utcnow()).isoformat()
+    if not out or out[-1]["pnl"] != now_pnl:
+        out.append({"t": now_iso, "pnl": now_pnl})
     return out
 
 

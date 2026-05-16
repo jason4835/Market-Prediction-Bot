@@ -55,6 +55,7 @@ _PENDING_COLUMNS: list[tuple[str, str, str]] = [
     ("settings", "watchlist_min_edge", "DOUBLE PRECISION NOT NULL DEFAULT 0.015"),
     ("settings", "watchlist_confidence_threshold", "DOUBLE PRECISION NOT NULL DEFAULT 0.45"),
     ("settings", "watchlist_expiration_hours", "INTEGER NOT NULL DEFAULT 24"),
+    ("settings", "cooldown_minutes", "INTEGER NOT NULL DEFAULT 60"),
 ]
 
 

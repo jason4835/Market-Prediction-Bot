@@ -56,6 +56,10 @@
     <input type="number" min="1" name="watchlist_expiration_hours" />
     <small class="hint">How long a signal stays ACTIVE before auto-expiring.</small>
   </label>
+  <label>Cooldown (minutes)
+    <input type="number" min="0" name="cooldown_minutes" />
+    <small class="hint">Skip re-briefing / re-predicting a market within this window. 60 = once per hour per market.</small>
+  </label>
   <button type="submit" class="btn primary">Save</button>
 </form>
 {% endblock %}

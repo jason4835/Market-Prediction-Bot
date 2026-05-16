@@ -5,11 +5,11 @@ from typing import Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from src.config import get_settings
 from src.database import session_scope
-from src.models import BotSettings, Market, PaperTrade, ResearchBrief, WatchlistSignal
+from src.models import BotSettings, Market, PaperTrade, Prediction, ResearchBrief, WatchlistSignal
 from src.paper_trading.paper_trade_engine import mark_to_market, open_trade, settle_expired
 from src.paper_trading.performance_metrics import snapshot_performance
 from src.prediction.edge_calculator import is_tradeable, pick_side, signed_edge_for_side
@@ -18,7 +18,6 @@ from src.research.brief_generator import generate_brief
 from src.risk.validate_risk import RiskDecision, kill_switch_active, validate_and_size
 from src.scanners import scan_all
 from src.utils.logging import get_logger
-from src.models import Prediction
 
 log = get_logger(__name__)
 
@@ -97,37 +96,73 @@ def run_scan_step() -> int:
         return len(rows)
 
 
+def _cooldown_cutoff(db) -> datetime:
+    bot = _get_bot_settings(db)
+    return datetime.utcnow() - timedelta(minutes=max(0, bot.cooldown_minutes))
+
+
+def _has_recent_brief(db, market_id: int, cutoff: datetime) -> bool:
+    latest = db.scalar(
+        select(func.max(ResearchBrief.created_at)).where(ResearchBrief.market_id == market_id)
+    )
+    return latest is not None and latest >= cutoff
+
+
+def _has_recent_prediction(db, market_id: int, cutoff: datetime) -> bool:
+    latest = db.scalar(
+        select(func.max(Prediction.created_at)).where(Prediction.market_id == market_id)
+    )
+    return latest is not None and latest >= cutoff
+
+
 def run_research_step(max_markets: Optional[int] = None) -> int:
-    """Generate research briefs for the top N markets that don't already have one today."""
+    """Generate research briefs for the top N markets. Skips markets briefed within cooldown."""
     settings = get_settings()
     n = max_markets if max_markets is not None else settings.MAX_MARKETS_TO_RESEARCH
     created = 0
     with session_scope() as db:
+        cutoff = _cooldown_cutoff(db)
         rows = list(
-            db.scalars(select(Market).order_by(Market.opportunity_score.desc()).limit(n)).all()
+            db.scalars(select(Market).order_by(Market.opportunity_score.desc()).limit(n * 3)).all()
         )
         for m in rows:
+            if created >= n:
+                break
+            if _has_recent_brief(db, m.id, cutoff):
+                log.debug("Skip brief (cooldown) market=%s", m.id)
+                continue
             try:
                 generate_brief(db, m)
                 created += 1
             except Exception as exc:
                 log.exception("Research failed for market %s: %s", m.id, exc)
+    log.info("run_research_step: created %d briefs", created)
     return created
 
 
 def run_prediction_step(max_markets: Optional[int] = None) -> int:
-    """Run LLM probability estimates for markets with a recent brief."""
+    """Run LLM probability estimates for the latest briefs. Skips markets predicted within cooldown."""
     settings = get_settings()
     n = max_markets if max_markets is not None else settings.MAX_MARKETS_TO_RESEARCH
     count = 0
     with session_scope() as db:
-        # latest brief per market, top N
+        cutoff = _cooldown_cutoff(db)
+        # latest brief per market, top N (we over-fetch since some will be filtered)
         briefs = list(
             db.scalars(
-                select(ResearchBrief).order_by(ResearchBrief.created_at.desc()).limit(n)
+                select(ResearchBrief).order_by(ResearchBrief.created_at.desc()).limit(n * 3)
             ).all()
         )
+        seen_markets: set[int] = set()
         for brief in briefs:
+            if count >= n:
+                break
+            if brief.market_id in seen_markets:
+                continue  # use only the newest brief per market in this batch
+            seen_markets.add(brief.market_id)
+            if _has_recent_prediction(db, brief.market_id, cutoff):
+                log.debug("Skip prediction (cooldown) market=%s", brief.market_id)
+                continue
             market = db.get(Market, brief.market_id)
             if market is None:
                 continue
@@ -176,10 +211,12 @@ def _get_bot_settings(db) -> BotSettings:
 
 
 def _maybe_create_watchlist_signal(db, market: Market, pred: Prediction, skip_reason: str) -> None:
-    """Add a watchlist signal if it meets softer thresholds.
+    """Upsert a watchlist signal for the (market, side) pair if it meets softer thresholds.
 
-    Watchlist signals are informational ONLY and never become paper trades
-    automatically.
+    If an ACTIVE signal already exists for this (market_id, side), it is updated
+    in place (refreshed edge/confidence/probabilities and expires_at extended).
+    Otherwise a new ACTIVE row is created. Watchlist signals are informational
+    ONLY and never become paper trades automatically.
     """
     bot = _get_bot_settings(db)
     side = pick_side(pred.estimated_probability, market.yes_price)
@@ -190,6 +227,35 @@ def _maybe_create_watchlist_signal(db, market: Market, pred: Prediction, skip_re
 
     now = datetime.utcnow()
     expires = now + timedelta(hours=max(1, bot.watchlist_expiration_hours))
+
+    existing = db.scalar(
+        select(WatchlistSignal).where(
+            WatchlistSignal.market_id == market.id,
+            WatchlistSignal.side == side,
+            WatchlistSignal.status == "ACTIVE",
+        )
+    )
+
+    if existing is not None:
+        existing.market_title = market.question
+        existing.platform = market.source
+        existing.market_probability = market.yes_price
+        existing.estimated_probability = pred.estimated_probability
+        existing.edge = edge
+        existing.confidence = pred.confidence
+        existing.bullish_summary = pred.bull_case or ""
+        existing.bearish_summary = pred.bear_case or ""
+        existing.reasoning_summary = pred.reasoning_summary or ""
+        existing.skip_reason = skip_reason
+        existing.expires_at = expires
+        db.add(existing)
+        db.commit()
+        log.info(
+            "Watchlist refreshed (in place). market=%s side=%s edge=%.3f conf=%.2f",
+            market.id, side, edge, pred.confidence,
+        )
+        return
+
     signal = WatchlistSignal(
         market_id=market.id,
         market_title=market.question,
