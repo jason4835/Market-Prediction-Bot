@@ -145,7 +145,8 @@
       el.textContent = fmtFn ? fmtFn(value) : value;
       if (isPnl && typeof value === "number") {
         el.classList.remove("pos", "neg");
-        el.classList.add(pnlClass(value));
+        const cls = pnlClass(value);
+        if (cls) el.classList.add(cls);
       }
     };
     setVal("stat-balance", d.current_balance, (v) => "$" + fmt(v));
