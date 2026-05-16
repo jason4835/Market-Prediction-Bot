@@ -17,7 +17,13 @@
   function pnlClass(n) { return n > 0 ? "pos" : n < 0 ? "neg" : ""; }
   function fmtDate(s) {
     if (!s) return "—";
-    try { return new Date(s).toLocaleString(); } catch (_) { return s; }
+    try {
+      // Backend serializes naive UTC datetimes (no tz suffix). Append Z so the
+      // browser parses them as UTC and converts to the viewer's local zone.
+      const hasTz = /Z$|[+-]\d{2}:?\d{2}$/.test(s);
+      const iso = hasTz ? s : s + "Z";
+      return new Date(iso).toLocaleString();
+    } catch (_) { return s; }
   }
 
   function flash(msg, isError) {
