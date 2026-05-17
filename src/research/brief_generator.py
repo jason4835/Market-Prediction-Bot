@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from src.config import get_settings
 from src.models import Market, ResearchBrief
+from src.research.espn_researcher import fetch_sport_articles
 from src.research.rss_researcher import fetch_articles, wrap_untrusted
 from src.utils.logging import get_logger
 
@@ -82,7 +83,11 @@ def _llm_brief(question: str, articles: list[dict]) -> dict | None:
 
 def generate_brief(db: Session, market: Market) -> ResearchBrief:
     settings = get_settings()
-    articles = fetch_articles(market.question, settings.rss_feed_list)
+    rss = fetch_articles(market.question, settings.rss_feed_list)
+    espn = fetch_sport_articles(market.question)
+    # ESPN first so sport-specific news + scoreboard win the top spots when
+    # they exist; RSS fills the rest.
+    articles = (espn + rss)[:30]
 
     data = _llm_brief(market.question, articles) or _deterministic_brief(market.question, articles)
 
