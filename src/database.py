@@ -96,7 +96,8 @@ def _add_columns_if_missing() -> None:
             msg = str(exc).lower()
             if "already exists" in msg or "duplicate column" in msg:
                 continue
-            log.debug("Skipped ALTER for %s.%s: %s", table, column, exc)
+            # Log loudly — silent failures here are the v1.5 stat-card "—" mystery.
+            log.warning("Migration ALTER failed for %s.%s: %s", table, column, exc)
 
 
 def init_db() -> None:

@@ -478,7 +478,13 @@ def api_sources_performance(limit: int = 200, sort: str = "accuracy", db: Sessio
 
 @router.get("/llm-usage")
 def api_llm_usage(limit: int = 100, db: Session = Depends(get_session)):
-    """Recent LLM calls + today / week / month cost cards + by operation/model."""
+    """Recent LLM calls + today / week / month cost cards + by operation/model.
+
+    Defensive: every sub-query is wrapped so a missing column or table on a
+    partially-migrated database returns zero for that section instead of 500-ing
+    the whole endpoint. Any failure path is also surfaced in the response
+    under `_warnings` so the operator can see what's broken.
+    """
     from datetime import timedelta
     from src.utils.time import local_now
 
@@ -486,6 +492,19 @@ def api_llm_usage(limit: int = 100, db: Session = Depends(get_session)):
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     week = today - timedelta(days=7)
     month = today - timedelta(days=30)
+    warnings: list[str] = []
+
+    def _safe(fn, default, label):
+        try:
+            return fn()
+        except Exception as exc:
+            msg = f"{label}: {type(exc).__name__}: {str(exc)[:160]}"
+            warnings.append(msg)
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            return default
 
     def _spend(since):
         return float(db.scalar(
@@ -503,32 +522,50 @@ def api_llm_usage(limit: int = 100, db: Session = Depends(get_session)):
             stmt = stmt.where(LLMUsage.success.is_(success))
         return int(db.scalar(stmt) or 0)
 
-    by_op = list(db.execute(
-        select(LLMUsage.operation, func.count(LLMUsage.id), func.coalesce(func.sum(LLMUsage.estimated_cost), 0.0))
-        .where(LLMUsage.created_at >= week)
-        .group_by(LLMUsage.operation)
-    ).all())
+    cost_today  = _safe(lambda: _spend(today),  0.0, "cost_today")
+    cost_week   = _safe(lambda: _spend(week),   0.0, "cost_week")
+    cost_month  = _safe(lambda: _spend(month),  0.0, "cost_month")
+    tokens_today = _safe(lambda: _tokens(today), 0, "tokens_today")
+    calls_today = _safe(lambda: _calls(today),  0, "calls_today")
+    failed_today = _safe(lambda: _calls(today, success=False), 0, "failed_today")
 
-    by_model = list(db.execute(
-        select(LLMUsage.model, func.count(LLMUsage.id), func.coalesce(func.sum(LLMUsage.estimated_cost), 0.0))
-        .where(LLMUsage.created_at >= week)
-        .group_by(LLMUsage.model)
-    ).all())
+    def _by_op():
+        return list(db.execute(
+            select(LLMUsage.operation, func.count(LLMUsage.id), func.coalesce(func.sum(LLMUsage.estimated_cost), 0.0))
+            .where(LLMUsage.created_at >= week)
+            .group_by(LLMUsage.operation)
+        ).all())
+    by_op = _safe(_by_op, [], "by_operation")
 
-    recent = list(db.scalars(select(LLMUsage).order_by(desc(LLMUsage.created_at)).limit(limit)).all())
+    def _by_model():
+        return list(db.execute(
+            select(LLMUsage.model, func.count(LLMUsage.id), func.coalesce(func.sum(LLMUsage.estimated_cost), 0.0))
+            .where(LLMUsage.created_at >= week)
+            .group_by(LLMUsage.model)
+        ).all())
+    by_model = _safe(_by_model, [], "by_model")
 
-    settings_row = db.scalar(select(BotSettings).limit(1))
-    budget = float(settings_row.daily_llm_budget) if settings_row else 0.0
+    def _recent():
+        return list(db.scalars(select(LLMUsage).order_by(desc(LLMUsage.created_at)).limit(limit)).all())
+    recent = _safe(_recent, [], "recent")
+
+    # Budget read separately — if the new BotSettings columns are missing
+    # we still want the rest of the endpoint to work.
+    def _budget():
+        from sqlalchemy import text as _text
+        row = db.execute(_text("SELECT daily_llm_budget FROM settings LIMIT 1")).fetchone()
+        return float(row[0]) if row and row[0] is not None else 0.0
+    budget = _safe(_budget, 0.0, "daily_budget")
 
     return {
-        "cost_today": _spend(today),
-        "cost_week": _spend(week),
-        "cost_month": _spend(month),
-        "tokens_today": _tokens(today),
-        "calls_today": _calls(today),
-        "failed_calls_today": _calls(today, success=False),
+        "cost_today": cost_today,
+        "cost_week": cost_week,
+        "cost_month": cost_month,
+        "tokens_today": tokens_today,
+        "calls_today": calls_today,
+        "failed_calls_today": failed_today,
         "daily_budget": budget,
-        "budget_used_pct": (_spend(today) / budget) if budget else 0.0,
+        "budget_used_pct": (cost_today / budget) if budget else 0.0,
         "by_operation": [{"operation": op or "other", "calls": c, "cost": float(cost)} for op, c, cost in by_op],
         "by_model": [{"model": m or "?", "calls": c, "cost": float(cost)} for m, c, cost in by_model],
         "recent": [{
@@ -543,6 +580,7 @@ def api_llm_usage(limit: int = 100, db: Session = Depends(get_session)):
             "error_message": u.error_message,
             "created_at": u.created_at.isoformat() if u.created_at else None,
         } for u in recent],
+        "_warnings": warnings,
     }
 
 
