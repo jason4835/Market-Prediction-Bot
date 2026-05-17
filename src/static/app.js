@@ -553,6 +553,128 @@
     });
   }
 
+  // -------- v1.5 renderers --------
+
+  PMBot.renderCalibrationByCategory = function (data) {
+    const overall = data.overall || {};
+    const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setText("m-resolved-n", overall.n || 0);
+    setText("m-resolved-acc", fmtPct(overall.accuracy || 0));
+    setText("m-resolved-brier", fmt(overall.brier || 0, 4));
+    const tbody = document.getElementById("tbl-cal-by-cat");
+    if (!tbody) return;
+    const rows = data.by_category || [];
+    if (!rows.length) { tbody.innerHTML = emptyRow(5, "No resolved predictions yet."); return; }
+    tbody.innerHTML = rows.map((c) =>
+      `<tr><td>${escapeHtml(c.category)}</td>
+       <td class="num">${c.n}</td>
+       <td class="num">${fmtPct(c.accuracy)}</td>
+       <td class="num">${fmt(c.brier, 4)}</td>
+       <td class="num ${pnlClass(c.avg_realized_edge)}">${fmt(c.avg_realized_edge, 3)}</td></tr>`
+    ).join("");
+  };
+
+  PMBot.renderSources = function (rows) {
+    const tbody = document.getElementById("tbl-sources");
+    if (!tbody) return;
+    if (!rows.length) { tbody.innerHTML = emptyRow(11, "No source performance data yet — sources are evaluated once predictions resolve."); return; }
+    tbody.innerHTML = rows.map((r) =>
+      `<tr><td class="q" title="${escapeAttr(r.name)}">${r.url ? `<a href="${escapeAttr(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.name)}</a>` : escapeHtml(r.name)}</td>
+       <td><span class="badge">${escapeHtml(r.source_type || "")}</span></td>
+       <td><span class="badge">${escapeHtml(r.category || "")}</span></td>
+       <td class="num">${r.total_mentions}</td>
+       <td class="num">${r.linked_predictions}</td>
+       <td class="num">${r.resolved_predictions}</td>
+       <td class="num">${r.correct_predictions}</td>
+       <td class="num">${fmtPct(r.accuracy)}</td>
+       <td class="num">${fmt(r.avg_brier, 4)}</td>
+       <td class="num ${pnlClass(r.avg_edge)}">${fmt(r.avg_edge, 3)}</td>
+       <td class="num ${pnlClass(r.profitability_proxy)}">${fmt(r.profitability_proxy, 3)}</td></tr>`
+    ).join("");
+  };
+
+  PMBot.renderLLMUsage = function (d) {
+    const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setText("llm-cost-today",  "$" + fmt(d.cost_today || 0, 4));
+    setText("llm-cost-week",   "$" + fmt(d.cost_week || 0, 4));
+    setText("llm-cost-month",  "$" + fmt(d.cost_month || 0, 4));
+    setText("llm-tokens-today", (d.tokens_today || 0).toLocaleString());
+    setText("llm-calls-today",  d.calls_today || 0);
+    setText("llm-failed-today", d.failed_calls_today || 0);
+    const pct = d.budget_used_pct || 0;
+    const pctEl = document.getElementById("llm-budget-pct");
+    if (pctEl) {
+      pctEl.textContent = fmtPct(pct);
+      pctEl.classList.remove("pos", "neg");
+      if (pct >= 1.0) pctEl.classList.add("neg");
+      else if (pct >= 0.8) pctEl.classList.add("neg"); // visual warning at 80%
+    }
+
+    const tbodyOp = document.getElementById("tbl-llm-by-op");
+    if (tbodyOp) {
+      const rows = d.by_operation || [];
+      tbodyOp.innerHTML = rows.length
+        ? rows.map((r) => `<tr><td>${escapeHtml(r.operation)}</td><td class="num">${r.calls}</td><td class="num">$${fmt(r.cost, 4)}</td></tr>`).join("")
+        : emptyRow(3, "No LLM calls in the last 7 days.");
+    }
+    const tbodyM = document.getElementById("tbl-llm-by-model");
+    if (tbodyM) {
+      const rows = d.by_model || [];
+      tbodyM.innerHTML = rows.length
+        ? rows.map((r) => `<tr><td>${escapeHtml(r.model)}</td><td class="num">${r.calls}</td><td class="num">$${fmt(r.cost, 4)}</td></tr>`).join("")
+        : emptyRow(3, "No LLM calls in the last 7 days.");
+    }
+    const tbodyR = document.getElementById("tbl-llm-recent");
+    if (tbodyR) {
+      const rows = d.recent || [];
+      tbodyR.innerHTML = rows.length
+        ? rows.map((r) =>
+          `<tr><td>${fmtDate(r.created_at)}</td>
+           <td class="muted">${escapeHtml(r.model || "")}</td>
+           <td>${escapeHtml(r.operation || "")}</td>
+           <td class="num">${(r.input_tokens || 0).toLocaleString()}</td>
+           <td class="num">${(r.output_tokens || 0).toLocaleString()}</td>
+           <td class="num">$${fmt(r.estimated_cost || 0, 5)}</td>
+           <td>${r.success ? `<span class="badge green">OK</span>` : `<span class="badge red">FAIL</span>`}</td>
+           <td class="muted">${escapeHtml(r.error_message || "")}</td></tr>`
+        ).join("")
+        : emptyRow(8, "No recent LLM calls.");
+    }
+  };
+
+  PMBot.renderDrift = function (d) {
+    const tbodyCp = document.getElementById("tbl-drift-cp");
+    if (tbodyCp) {
+      const rows = d.by_checkpoint || [];
+      tbodyCp.innerHTML = rows.length
+        ? rows.map((r) =>
+          `<tr><td><span class="badge">${escapeHtml(r.checkpoint)}</span></td>
+           <td class="num">${r.n}</td>
+           <td class="num ${pnlClass(r.avg_signed_drift)}">${fmt(r.avg_signed_drift, 4)}</td>
+           <td class="num">${fmtPct(r.pct_positive)}</td></tr>`
+        ).join("")
+        : emptyRow(4, "No drift data yet — predictions need to age 1h+ before the first checkpoint.");
+    }
+    const tbodyR = document.getElementById("tbl-drift-recent");
+    if (tbodyR) {
+      const rows = (d.recent || []).slice(0, 50);
+      // Sort by |signed drift| desc
+      rows.sort((a, b) => Math.abs(b.drift_signed) - Math.abs(a.drift_signed));
+      tbodyR.innerHTML = rows.length
+        ? rows.map((r) =>
+          `<tr><td class="q" title="${escapeAttr(r.market_title)}">${escapeHtml(r.market_title)}</td>
+           <td><span class="badge">${escapeHtml(r.category || "")}</span></td>
+           <td><span class="badge">${escapeHtml(r.checkpoint_label)}</span></td>
+           <td class="num">${fmt(r.initial_market_probability, 3)}</td>
+           <td class="num">${fmt(r.current_market_probability, 3)}</td>
+           <td class="num ${pnlClass(r.drift_signed)}">${fmt(r.drift_signed, 4)}</td>
+           <td class="num">${fmt(r.hours_since_prediction, 1)}</td>
+           <td>${fmtDate(r.captured_at)}</td></tr>`
+        ).join("")
+        : emptyRow(8, "No drift snapshots yet.");
+    }
+  };
+
   PMBot.startOverviewPolling = function () {
     PMBot.pollEndpoint("/api/status", PMBot.renderStatus, 5000);
     PMBot.pollEndpoint("/api/account", PMBot.renderAccount, 5000);

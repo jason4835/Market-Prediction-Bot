@@ -49,6 +49,7 @@ class Market(Base):
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     spread: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     opportunity_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    category: Mapped[str] = mapped_column(String(32), default="other", nullable=False, index=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
 
@@ -61,6 +62,7 @@ class ResearchBrief(Base):
     bull_narrative: Mapped[str] = mapped_column(Text, default="", nullable=False)
     bear_narrative: Mapped[str] = mapped_column(Text, default="", nullable=False)
     sources_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    category: Mapped[str] = mapped_column(String(32), default="other", nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
     market: Mapped[Market] = relationship("Market")
@@ -79,6 +81,8 @@ class Prediction(Base):
     bear_case: Mapped[str] = mapped_column(Text, default="", nullable=False)
     uncertainties_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     model: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    category: Mapped[str] = mapped_column(String(32), default="other", nullable=False, index=True)
+    initial_market_probability: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
     market: Mapped[Market] = relationship("Market")
@@ -102,6 +106,7 @@ class PaperTrade(Base):
     unrealized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     realized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="OPEN", nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(32), default="other", nullable=False, index=True)
     opened_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
     closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
@@ -170,6 +175,12 @@ class BotSettings(Base):
     last_cycle_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     api_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)  # placeholder
 
+    # v1.5 LLM cost controls
+    daily_llm_budget: Mapped[float] = mapped_column(Float, default=2.00, nullable=False)
+    input_cost_per_million_tokens: Mapped[float] = mapped_column(Float, default=3.00, nullable=False)
+    output_cost_per_million_tokens: Mapped[float] = mapped_column(Float, default=15.00, nullable=False)
+    block_llm_when_budget_exceeded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
 
 class WatchlistSignal(Base):
     __tablename__ = "watchlist_signals"
@@ -192,3 +203,110 @@ class WatchlistSignal(Base):
     status: Mapped[str] = mapped_column(String(16), default="ACTIVE", nullable=False, index=True)
     promoted_to_trade: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     paper_trade_id: Mapped[Optional[int]] = mapped_column(ForeignKey("paper_trades.id"), nullable=True)
+    category: Mapped[str] = mapped_column(String(32), default="other", nullable=False, index=True)
+
+
+# ---------- v1.5 analytics tables ----------
+
+
+class PredictionResult(Base):
+    __tablename__ = "prediction_results"
+    __table_args__ = (UniqueConstraint("prediction_id", name="uq_prediction_result_pred"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    prediction_id: Mapped[int] = mapped_column(ForeignKey("predictions.id"), nullable=False, index=True)
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    resolved_outcome: Mapped[str] = mapped_column(String(4), nullable=False)  # YES / NO
+    was_correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    predicted_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    market_probability_at_prediction: Mapped[float] = mapped_column(Float, nullable=False)
+    realized_edge: Mapped[float] = mapped_column(Float, nullable=False)
+    category: Mapped[str] = mapped_column(String(32), default="other", nullable=False, index=True)
+    resolution_source: Mapped[str] = mapped_column(String(32), default="market_price_proxy", nullable=False)
+    resolution_delay_hours: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    resolved_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class ResearchSource(Base):
+    __tablename__ = "research_sources"
+    __table_args__ = (UniqueConstraint("url", name="uq_research_source_url"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    url: Mapped[str] = mapped_column(String(512), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), default="rss", nullable=False)  # rss / espn / other
+    category: Mapped[str] = mapped_column(String(32), default="other", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class SourceMention(Base):
+    __tablename__ = "source_mentions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("research_sources.id"), nullable=False, index=True)
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    research_brief_id: Mapped[int] = mapped_column(ForeignKey("research_briefs.id"), nullable=False, index=True)
+    prediction_id: Mapped[Optional[int]] = mapped_column(ForeignKey("predictions.id"), nullable=True)
+    article_title: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    article_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    article_published_at: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    relevance_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    sentiment: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class SourcePerformance(Base):
+    __tablename__ = "source_performance"
+    __table_args__ = (UniqueConstraint("source_id", "category", name="uq_source_perf_source_cat"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("research_sources.id"), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(32), default="other", nullable=False)
+    total_mentions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    linked_predictions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    resolved_predictions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    correct_predictions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    avg_brier: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    avg_edge: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    avg_market_drift_1h: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    avg_market_drift_4h: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    avg_market_drift_24h: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    profitability_proxy: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class LLMUsage(Base):
+    __tablename__ = "llm_usage"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), default="anthropic", nullable=False)
+    model: Mapped[str] = mapped_column(String(64), default="", nullable=False, index=True)
+    operation: Mapped[str] = mapped_column(String(32), default="other", nullable=False, index=True)
+    market_id: Mapped[Optional[int]] = mapped_column(ForeignKey("markets.id"), nullable=True)
+    prediction_id: Mapped[Optional[int]] = mapped_column(ForeignKey("predictions.id"), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    estimated_cost: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    success: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
+
+
+class PredictionDrift(Base):
+    __tablename__ = "prediction_drifts"
+    __table_args__ = (
+        UniqueConstraint("prediction_id", "checkpoint_label", name="uq_drift_pred_checkpoint"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    prediction_id: Mapped[int] = mapped_column(ForeignKey("predictions.id"), nullable=False, index=True)
+    market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    initial_market_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    current_market_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    drift_absolute: Mapped[float] = mapped_column(Float, nullable=False)
+    drift_signed: Mapped[float] = mapped_column(Float, nullable=False)
+    hours_since_prediction: Mapped[float] = mapped_column(Float, nullable=False)
+    checkpoint_label: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)

@@ -125,6 +125,62 @@ The repository ships with a `STOP` file at the root. **While that file exists, t
                                             performance_metrics ─► dashboard / API
 ```
 
+## v1.5 analytics
+
+Layered on top of the trading loop without touching it. Visible under
+`/metrics`; all new tables auto-migrate on boot via idempotent ALTERs.
+
+- **Outcome resolution + true calibration**. Every prediction whose
+  market has expired (or whose paper trade has closed) gets a
+  `PredictionResult` row created exactly once. Winning side is inferred
+  from the final/last-known YES price (≥0.50 → YES, else NO). Tracks
+  predicted vs. market-at-prediction probability, was-correct, realized
+  edge, resolution delay, and resolution source. Dashboard surfaces
+  resolved count, overall accuracy/Brier, and per-category breakouts.
+- **Market category classification**. Deterministic keyword classifier
+  buckets every scanned market into `sports`, `politics`, `macro`,
+  `crypto`, `weather`, `breaking_news`, `culture`, or `other`. Category
+  propagates through briefs → predictions → trades → results → watchlist
+  signals so all analytics can split by category.
+- **Source attribution**. RSS / ESPN sources used in any research brief
+  are upserted into `research_sources`, and every article gets a
+  `source_mentions` row tying it back to the brief and market. When a
+  prediction resolves, `source_performance` aggregates (mentions, linked
+  predictions, resolved count, correct count, avg Brier, avg realized
+  edge, profitability proxy) are recomputed per (source, category).
+  Sortable table on the metrics page lets you find your best feeds.
+- **LLM cost dashboard**. Every Anthropic call (research briefs,
+  probability predictions, JSON-retry calls, failed calls) is wrapped
+  with usage logging — actual input/output tokens from the response
+  when available, cost estimated using configurable per-million-token
+  rates. Dashboard shows today/week/month cost cards, calls and failed
+  calls today, breakdowns by operation and model, and a recent-calls
+  table. Optional hard block when daily budget is exceeded
+  (`block_llm_when_budget_exceeded` setting).
+- **Prediction drift tracking**. A background job captures the market's
+  YES probability at 1h/4h/12h/24h after each prediction (and at
+  resolution time), one row per (prediction, checkpoint) — guaranteed
+  by a unique constraint. Drift is signed in the direction the
+  prediction implied, so positive = market moved toward Claude's call.
+  Aggregated by checkpoint and category on `/metrics`.
+
+New API endpoints (all behind session auth):
+
+- `GET /api/prediction-results?category=...`
+- `GET /api/calibration/by-category`
+- `GET /api/sources/performance?sort=accuracy|resolved|brier|edge`
+- `GET /api/llm-usage`
+- `GET /api/drift`
+- `GET /api/drift/by-category`
+
+New tunables on `/settings` → **LLM cost** fieldset:
+`daily_llm_budget`, `input_cost_per_million_tokens`,
+`output_cost_per_million_tokens`, `block_llm_when_budget_exceeded`.
+
+Scheduler picks up a third job: `analytics_maintenance` every 5
+minutes (drift checkpoints + outcome resolution). No LLM, no scans,
+no new trades — purely incremental bookkeeping.
+
 ## Roadmap (out of scope for MVP)
 
 - Real order execution against Kalshi / Polymarket

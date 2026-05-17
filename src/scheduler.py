@@ -12,8 +12,10 @@ from src.database import session_scope
 from src.models import BotSettings, Market, PaperTrade, Prediction, ResearchBrief, WatchlistSignal
 from src.paper_trading.paper_trade_engine import mark_to_market, open_trade, settle_expired
 from src.paper_trading.performance_metrics import snapshot_performance
+from src.prediction.drift import capture_due_checkpoints, capture_resolution_drift
 from src.prediction.edge_calculator import is_tradeable, pick_side, signed_edge_for_side
 from src.prediction.probability_estimator import estimate
+from src.prediction.resolver import resolve_closed_trades, resolve_expired_markets, resolve_prediction
 from src.research.brief_generator import generate_brief
 from src.risk.validate_risk import RiskDecision, kill_switch_active, validate_and_size
 from src.scanners import scan_all
@@ -61,8 +63,18 @@ def start_scheduler() -> None:
         max_instances=1,
         coalesce=True,
     )
+    # v1.5: analytics maintenance — drift checkpoints + outcome resolution.
+    # Cheap (no LLM); piggy-backs on already-fresh market data.
+    scheduler.add_job(
+        run_analytics_maintenance,
+        trigger=IntervalTrigger(minutes=5),
+        id="analytics_maintenance",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     scheduler.start()
-    log.info("Scheduler started; full cycle every %d min, quick refresh every 2 min", minutes)
+    log.info("Scheduler started; full cycle every %d min, quick refresh every 2 min, analytics every 5 min", minutes)
 
 
 def stop_scheduler() -> None:
@@ -189,6 +201,8 @@ def run_prediction_step(max_markets: Optional[int] = None) -> int:
                     bear_case=result.main_bear_case,
                     uncertainties_json=__import__("json").dumps(result.key_uncertainties),
                     model=get_settings().ANTHROPIC_MODEL,
+                    category=market.category or "other",
+                    initial_market_probability=float(market.yes_price or 0.0),
                 )
                 db.add(pred)
                 db.commit()
@@ -263,6 +277,7 @@ def _maybe_create_watchlist_signal(db, market: Market, pred: Prediction, skip_re
         existing.reasoning_summary = pred.reasoning_summary or ""
         existing.skip_reason = skip_reason
         existing.expires_at = expires
+        existing.category = market.category or "other"
         db.add(existing)
         db.commit()
         log.info(
@@ -288,6 +303,7 @@ def _maybe_create_watchlist_signal(db, market: Market, pred: Prediction, skip_re
         expires_at=expires,
         status="ACTIVE",
         promoted_to_trade=False,
+        category=market.category or "other",
     )
     db.add(signal)
     db.commit()
@@ -342,6 +358,19 @@ def expire_watchlist_signals() -> int:
     if n:
         log.info("Expired %d watchlist signal(s)", n)
     return n
+
+
+def run_analytics_maintenance() -> None:
+    """Cheap, frequent maintenance: capture drift checkpoints and resolve
+    expired / closed predictions. No LLM, no scans, no new trades.
+    """
+    try:
+        with session_scope() as db:
+            capture_due_checkpoints(db)
+            resolve_expired_markets(db)
+            resolve_closed_trades(db)
+    except Exception as exc:
+        log.exception("Analytics maintenance failed: %s", exc)
 
 
 def run_quick_refresh() -> None:

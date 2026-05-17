@@ -2,6 +2,8 @@
 {% block title %}Metrics · PMBot{% endblock %}
 {% block content %}
 <h1>Performance metrics</h1>
+
+<div class="card-section-label">Trade performance</div>
 <div class="cards">
   <div class="card"><div class="label">Win rate</div><div class="value" id="m-win">—</div></div>
   <div class="card"><div class="label">Brier score</div><div class="value" id="m-brier">—</div></div>
@@ -9,21 +11,115 @@
   <div class="card"><div class="label">Sharpe</div><div class="value" id="m-sharpe">—</div></div>
   <div class="card"><div class="label">Closed trades</div><div class="value" id="m-n">—</div></div>
 </div>
+
 <section>
   <h2>Cumulative P/L</h2>
   <div class="chart-wrap"><canvas id="pnl-chart"></canvas></div>
 </section>
+
 <section>
-  <h2>Calibration <span class="muted" style="font-size:13px;">predicted vs. actual hit-rate, by 10% buckets</span></h2>
+  <h2>Calibration (predicted vs. actual hit-rate by decile)</h2>
   <div class="table-wrap">
     <table class="data"><thead><tr>
       <th class="num">Bin</th><th class="num">Predicted</th><th class="num">Actual</th><th class="num">n</th>
     </tr></thead><tbody id="tbl-calibration"></tbody></table>
   </div>
 </section>
+
+<section>
+  <h2>Calibration by category</h2>
+  <div class="card-section-label">Resolved predictions across all categories</div>
+  <div class="cards">
+    <div class="card"><div class="label">Total resolved</div><div class="value" id="m-resolved-n">—</div></div>
+    <div class="card"><div class="label">Overall accuracy</div><div class="value" id="m-resolved-acc">—</div></div>
+    <div class="card"><div class="label">Overall Brier</div><div class="value" id="m-resolved-brier">—</div></div>
+  </div>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Category</th><th class="num">n</th><th class="num">Accuracy</th><th class="num">Brier</th><th class="num">Avg realized edge</th>
+    </tr></thead><tbody id="tbl-cal-by-cat"></tbody></table>
+  </div>
+</section>
+
+<section>
+  <h2>Sources <span class="muted" style="font-size:13px;">(performance of RSS / ESPN feeds when their stories made it into a brief)</span></h2>
+  <div class="controls">
+    <label class="muted" style="font-size:12px;">Sort by
+      <select id="sources-sort" style="margin-left:6px; background:var(--panel-2); border:1px solid var(--border); color:var(--text); padding:4px 8px; border-radius:4px;">
+        <option value="accuracy">accuracy</option>
+        <option value="resolved">resolved count</option>
+        <option value="brier">avg Brier (asc)</option>
+        <option value="edge">avg edge</option>
+      </select>
+    </label>
+  </div>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Source</th><th>Type</th><th>Category</th>
+      <th class="num">Mentions</th><th class="num">Linked</th><th class="num">Resolved</th><th class="num">Correct</th>
+      <th class="num">Accuracy</th><th class="num">Brier</th><th class="num">Avg edge</th><th class="num">Profitability proxy</th>
+    </tr></thead><tbody id="tbl-sources"></tbody></table>
+  </div>
+</section>
+
+<section>
+  <h2>LLM cost</h2>
+  <div class="cards">
+    <div class="card"><div class="label">Cost today</div><div class="value" id="llm-cost-today">—</div></div>
+    <div class="card"><div class="label">Cost this week</div><div class="value" id="llm-cost-week">—</div></div>
+    <div class="card"><div class="label">Cost this month</div><div class="value" id="llm-cost-month">—</div></div>
+    <div class="card"><div class="label">Tokens today</div><div class="value" id="llm-tokens-today">—</div></div>
+    <div class="card"><div class="label">Calls today</div><div class="value" id="llm-calls-today">—</div></div>
+    <div class="card"><div class="label">Failed today</div><div class="value" id="llm-failed-today">—</div></div>
+    <div class="card"><div class="label">Budget used</div><div class="value" id="llm-budget-pct">—</div></div>
+  </div>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Operation</th><th class="num">Calls (7d)</th><th class="num">Cost (7d)</th>
+    </tr></thead><tbody id="tbl-llm-by-op"></tbody></table>
+  </div>
+  <div class="table-wrap" style="margin-top:14px;">
+    <table class="data"><thead><tr>
+      <th>Model</th><th class="num">Calls (7d)</th><th class="num">Cost (7d)</th>
+    </tr></thead><tbody id="tbl-llm-by-model"></tbody></table>
+  </div>
+  <div class="card-section-label">Recent calls</div>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>When</th><th>Model</th><th>Op</th>
+      <th class="num">In</th><th class="num">Out</th><th class="num">Cost</th>
+      <th>OK</th><th>Error</th>
+    </tr></thead><tbody id="tbl-llm-recent"></tbody></table>
+  </div>
+</section>
+
+<section>
+  <h2>Prediction drift <span class="muted" style="font-size:13px;">(does the market move toward our call?)</span></h2>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Checkpoint</th><th class="num">n</th><th class="num">Avg signed drift</th><th class="num">% positive</th>
+    </tr></thead><tbody id="tbl-drift-cp"></tbody></table>
+  </div>
+  <div class="card-section-label">Recent high-drift snapshots</div>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Market</th><th>Category</th><th>Checkpoint</th>
+      <th class="num">Initial</th><th class="num">Current</th>
+      <th class="num">Drift (signed)</th><th class="num">Hours</th><th>Captured</th>
+    </tr></thead><tbody id="tbl-drift-recent"></tbody></table>
+  </div>
+</section>
 {% endblock %}
 {% block scripts %}
 <script>
   PMBot.pollEndpoint("/api/metrics", PMBot.renderMetrics, 10000);
+  PMBot.pollEndpoint("/api/calibration/by-category", PMBot.renderCalibrationByCategory, 15000);
+  PMBot.pollEndpoint("/api/sources/performance?sort=accuracy", PMBot.renderSources, 15000);
+  PMBot.pollEndpoint("/api/llm-usage", PMBot.renderLLMUsage, 15000);
+  PMBot.pollEndpoint("/api/drift", PMBot.renderDrift, 15000);
+  document.getElementById("sources-sort")?.addEventListener("change", (e) => {
+    fetch("/api/sources/performance?sort=" + e.target.value, { credentials: "same-origin" })
+      .then((r) => r.json()).then(PMBot.renderSources);
+  });
 </script>
 {% endblock %}

@@ -9,6 +9,7 @@ from src.config import get_settings
 from src.models import Market, ResearchBrief
 from src.research.espn_researcher import fetch_sport_articles
 from src.research.rss_researcher import fetch_articles, wrap_untrusted
+from src.research.sources import persist_mentions
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
@@ -54,9 +55,13 @@ def _llm_brief(question: str, articles: list[dict]) -> dict | None:
     )
 
     try:
+        from src.llm.usage import track_messages_create
+
         client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-        msg = client.messages.create(
+        msg = track_messages_create(
+            client,
             model=settings.ANTHROPIC_MODEL,
+            operation="research_brief",
             max_tokens=600,
             messages=[{"role": "user", "content": user_msg}],
         )
@@ -99,8 +104,13 @@ def generate_brief(db: Session, market: Market) -> ResearchBrief:
         sources_json=json.dumps(
             [{"title": a.get("title", ""), "link": a.get("link", ""), "source": a.get("source", "")} for a in articles]
         ),
+        category=market.category or "other",
     )
     db.add(brief)
     db.commit()
     db.refresh(brief)
+    try:
+        persist_mentions(db, market, brief, articles)
+    except Exception as exc:
+        log.warning("Source mentions persist failed (non-fatal): %s", exc)
     return brief

@@ -58,6 +58,18 @@ _PENDING_COLUMNS: list[tuple[str, str, str]] = [
     ("settings", "cooldown_minutes", "INTEGER NOT NULL DEFAULT 60"),
     ("paper_account", "daily_baseline_balance", "DOUBLE PRECISION NOT NULL DEFAULT 0.0"),
     ("paper_account", "daily_baseline_date", "VARCHAR(10) NOT NULL DEFAULT ''"),
+    # v1.5: categories on existing tables
+    ("markets", "category", "VARCHAR(32) NOT NULL DEFAULT 'other'"),
+    ("research_briefs", "category", "VARCHAR(32) NOT NULL DEFAULT 'other'"),
+    ("predictions", "category", "VARCHAR(32) NOT NULL DEFAULT 'other'"),
+    ("predictions", "initial_market_probability", "DOUBLE PRECISION NOT NULL DEFAULT 0.0"),
+    ("paper_trades", "category", "VARCHAR(32) NOT NULL DEFAULT 'other'"),
+    ("watchlist_signals", "category", "VARCHAR(32) NOT NULL DEFAULT 'other'"),
+    # v1.5: LLM cost controls in settings
+    ("settings", "daily_llm_budget", "DOUBLE PRECISION NOT NULL DEFAULT 2.00"),
+    ("settings", "input_cost_per_million_tokens", "DOUBLE PRECISION NOT NULL DEFAULT 3.00"),
+    ("settings", "output_cost_per_million_tokens", "DOUBLE PRECISION NOT NULL DEFAULT 15.00"),
+    ("settings", "block_llm_when_budget_exceeded", "BOOLEAN NOT NULL DEFAULT FALSE"),
 ]
 
 
@@ -74,6 +86,8 @@ def _add_columns_if_missing() -> None:
         type_decl = decl
         if sqlite:
             type_decl = type_decl.replace("DOUBLE PRECISION", "REAL")
+            type_decl = type_decl.replace("BOOLEAN", "INTEGER")
+            type_decl = type_decl.replace("DEFAULT FALSE", "DEFAULT 0").replace("DEFAULT TRUE", "DEFAULT 1")
         try:
             with engine.begin() as conn:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {type_decl}"))

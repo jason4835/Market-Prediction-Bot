@@ -12,11 +12,16 @@ from src.auth import require_user_api
 from src.database import get_session
 from src.models import (
     BotSettings,
+    LLMUsage,
     Market,
     PaperAccount,
     PaperTrade,
     Prediction,
+    PredictionDrift,
+    PredictionResult,
     ResearchBrief,
+    ResearchSource,
+    SourcePerformance,
     WatchlistSignal,
 )
 from src.paper_trading.performance_metrics import (
@@ -324,6 +329,236 @@ def api_watchlist_expired(limit: int = 200, db: Session = Depends(get_session)):
     return [_signal_dict(s) for s in rows]
 
 
+# ---------- v1.5 analytics ----------
+
+
+def _outcome_value(side: str) -> float:
+    return 1.0 if side == "YES" else 0.0
+
+
+@router.get("/prediction-results")
+def api_prediction_results(limit: int = 200, category: str | None = None, db: Session = Depends(get_session)):
+    stmt = select(PredictionResult).order_by(desc(PredictionResult.resolved_at)).limit(limit)
+    if category:
+        stmt = stmt.where(PredictionResult.category == category)
+    rows = list(db.scalars(stmt).all())
+    out = []
+    for r in rows:
+        market = db.get(Market, r.market_id)
+        out.append({
+            "id": r.id,
+            "prediction_id": r.prediction_id,
+            "market_id": r.market_id,
+            "market_title": market.question if market else "",
+            "resolved_outcome": r.resolved_outcome,
+            "was_correct": r.was_correct,
+            "predicted_probability": r.predicted_probability,
+            "market_probability_at_prediction": r.market_probability_at_prediction,
+            "realized_edge": r.realized_edge,
+            "category": r.category,
+            "resolution_source": r.resolution_source,
+            "resolution_delay_hours": r.resolution_delay_hours,
+            "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
+        })
+    return out
+
+
+@router.get("/calibration/by-category")
+def api_calibration_by_category(db: Session = Depends(get_session)):
+    """Per-category accuracy + Brier + count over all resolved predictions."""
+    rows = list(db.scalars(select(PredictionResult)).all())
+    by_cat: dict[str, list[PredictionResult]] = {}
+    for r in rows:
+        by_cat.setdefault(r.category or "other", []).append(r)
+    out = []
+    overall_brier = 0.0
+    overall_correct = 0
+    for cat, items in sorted(by_cat.items()):
+        n = len(items)
+        correct = sum(1 for r in items if r.was_correct)
+        brier = (
+            sum((r.predicted_probability - _outcome_value(r.resolved_outcome)) ** 2 for r in items) / n
+            if n else 0.0
+        )
+        overall_brier += brier * n
+        overall_correct += correct
+        out.append({
+            "category": cat,
+            "n": n,
+            "accuracy": correct / n if n else 0.0,
+            "brier": brier,
+            "avg_realized_edge": (sum(r.realized_edge for r in items) / n) if n else 0.0,
+        })
+    total_n = sum(c["n"] for c in out)
+    overall = {
+        "n": total_n,
+        "accuracy": overall_correct / total_n if total_n else 0.0,
+        "brier": (overall_brier / total_n) if total_n else 0.0,
+    }
+    return {"by_category": out, "overall": overall}
+
+
+@router.get("/sources/performance")
+def api_sources_performance(limit: int = 200, sort: str = "accuracy", db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(SourcePerformance)).all())
+    out = []
+    for sp in rows:
+        src = db.get(ResearchSource, sp.source_id)
+        accuracy = (sp.correct_predictions / sp.resolved_predictions) if sp.resolved_predictions else 0.0
+        out.append({
+            "source_id": sp.source_id,
+            "name": src.name if src else "?",
+            "url": src.url if src else "",
+            "source_type": src.source_type if src else "",
+            "category": sp.category,
+            "total_mentions": sp.total_mentions,
+            "linked_predictions": sp.linked_predictions,
+            "resolved_predictions": sp.resolved_predictions,
+            "correct_predictions": sp.correct_predictions,
+            "accuracy": accuracy,
+            "avg_brier": sp.avg_brier,
+            "avg_edge": sp.avg_edge,
+            "profitability_proxy": sp.profitability_proxy,
+            "updated_at": sp.updated_at.isoformat() if sp.updated_at else None,
+        })
+    key_map = {
+        "accuracy": lambda r: (-r["accuracy"], -r["resolved_predictions"]),
+        "resolved": lambda r: -r["resolved_predictions"],
+        "brier": lambda r: r["avg_brier"] if r["resolved_predictions"] else 1e9,
+        "edge": lambda r: -r["avg_edge"],
+    }
+    out.sort(key=key_map.get(sort, key_map["accuracy"]))
+    return out[:limit]
+
+
+@router.get("/llm-usage")
+def api_llm_usage(limit: int = 100, db: Session = Depends(get_session)):
+    """Recent LLM calls + today / week / month cost cards + by operation/model."""
+    from datetime import timedelta
+    from src.utils.time import local_now
+
+    now = local_now()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week = today - timedelta(days=7)
+    month = today - timedelta(days=30)
+
+    def _spend(since):
+        return float(db.scalar(
+            select(func.coalesce(func.sum(LLMUsage.estimated_cost), 0.0)).where(LLMUsage.created_at >= since)
+        ) or 0.0)
+
+    def _tokens(since):
+        return int(db.scalar(
+            select(func.coalesce(func.sum(LLMUsage.total_tokens), 0)).where(LLMUsage.created_at >= since)
+        ) or 0)
+
+    def _calls(since, success=None):
+        stmt = select(func.count(LLMUsage.id)).where(LLMUsage.created_at >= since)
+        if success is not None:
+            stmt = stmt.where(LLMUsage.success.is_(success))
+        return int(db.scalar(stmt) or 0)
+
+    by_op = list(db.execute(
+        select(LLMUsage.operation, func.count(LLMUsage.id), func.coalesce(func.sum(LLMUsage.estimated_cost), 0.0))
+        .where(LLMUsage.created_at >= week)
+        .group_by(LLMUsage.operation)
+    ).all())
+
+    by_model = list(db.execute(
+        select(LLMUsage.model, func.count(LLMUsage.id), func.coalesce(func.sum(LLMUsage.estimated_cost), 0.0))
+        .where(LLMUsage.created_at >= week)
+        .group_by(LLMUsage.model)
+    ).all())
+
+    recent = list(db.scalars(select(LLMUsage).order_by(desc(LLMUsage.created_at)).limit(limit)).all())
+
+    settings_row = db.scalar(select(BotSettings).limit(1))
+    budget = float(settings_row.daily_llm_budget) if settings_row else 0.0
+
+    return {
+        "cost_today": _spend(today),
+        "cost_week": _spend(week),
+        "cost_month": _spend(month),
+        "tokens_today": _tokens(today),
+        "calls_today": _calls(today),
+        "failed_calls_today": _calls(today, success=False),
+        "daily_budget": budget,
+        "budget_used_pct": (_spend(today) / budget) if budget else 0.0,
+        "by_operation": [{"operation": op or "other", "calls": c, "cost": float(cost)} for op, c, cost in by_op],
+        "by_model": [{"model": m or "?", "calls": c, "cost": float(cost)} for m, c, cost in by_model],
+        "recent": [{
+            "id": u.id,
+            "model": u.model,
+            "operation": u.operation,
+            "input_tokens": u.input_tokens,
+            "output_tokens": u.output_tokens,
+            "total_tokens": u.total_tokens,
+            "estimated_cost": u.estimated_cost,
+            "success": u.success,
+            "error_message": u.error_message,
+            "created_at": u.created_at.isoformat() if u.created_at else None,
+        } for u in recent],
+    }
+
+
+@router.get("/drift")
+def api_drift(limit: int = 200, db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(PredictionDrift).order_by(desc(PredictionDrift.captured_at)).limit(limit)).all())
+    out = []
+    for d in rows:
+        market = db.get(Market, d.market_id)
+        out.append({
+            "id": d.id,
+            "prediction_id": d.prediction_id,
+            "market_id": d.market_id,
+            "market_title": market.question if market else "",
+            "category": market.category if market else "other",
+            "initial_market_probability": d.initial_market_probability,
+            "current_market_probability": d.current_market_probability,
+            "drift_absolute": d.drift_absolute,
+            "drift_signed": d.drift_signed,
+            "hours_since_prediction": d.hours_since_prediction,
+            "checkpoint_label": d.checkpoint_label,
+            "captured_at": d.captured_at.isoformat() if d.captured_at else None,
+        })
+    # Aggregates per checkpoint
+    by_cp: dict[str, list[PredictionDrift]] = {}
+    all_rows = list(db.scalars(select(PredictionDrift)).all())
+    for d in all_rows:
+        by_cp.setdefault(d.checkpoint_label, []).append(d)
+    agg = []
+    for label in ["1h", "4h", "12h", "24h", "resolution"]:
+        items = by_cp.get(label, [])
+        n = len(items)
+        avg = (sum(d.drift_signed for d in items) / n) if n else 0.0
+        pct_positive = (sum(1 for d in items if d.drift_signed > 0) / n) if n else 0.0
+        agg.append({"checkpoint": label, "n": n, "avg_signed_drift": avg, "pct_positive": pct_positive})
+    return {"recent": out, "by_checkpoint": agg}
+
+
+@router.get("/drift/by-category")
+def api_drift_by_category(db: Session = Depends(get_session)):
+    rows = list(db.execute(
+        select(Market.category, PredictionDrift.checkpoint_label, PredictionDrift.drift_signed)
+        .join(Market, Market.id == PredictionDrift.market_id)
+    ).all())
+    by_pair: dict[tuple[str, str], list[float]] = {}
+    for cat, label, ds in rows:
+        by_pair.setdefault((cat or "other", label), []).append(float(ds))
+    out = []
+    for (cat, label), vals in by_pair.items():
+        n = len(vals)
+        out.append({
+            "category": cat,
+            "checkpoint": label,
+            "n": n,
+            "avg_signed_drift": (sum(vals) / n) if n else 0.0,
+            "pct_positive": (sum(1 for v in vals if v > 0) / n) if n else 0.0,
+        })
+    out.sort(key=lambda r: (r["category"], r["checkpoint"]))
+    return out
+
+
 # ---------- controls ----------
 
 
@@ -467,6 +702,10 @@ def get_settings_route(db: Session = Depends(get_session)):
         "watchlist_confidence_threshold": row.watchlist_confidence_threshold,
         "watchlist_expiration_hours": row.watchlist_expiration_hours,
         "cooldown_minutes": row.cooldown_minutes,
+        "daily_llm_budget": row.daily_llm_budget,
+        "input_cost_per_million_tokens": row.input_cost_per_million_tokens,
+        "output_cost_per_million_tokens": row.output_cost_per_million_tokens,
+        "block_llm_when_budget_exceeded": row.block_llm_when_budget_exceeded,
         "bot_paused": row.bot_paused,
     }
 
@@ -491,6 +730,10 @@ def post_settings(payload: dict = Body(...), db: Session = Depends(get_session))
         "watchlist_confidence_threshold": float,
         "watchlist_expiration_hours": int,
         "cooldown_minutes": int,
+        "daily_llm_budget": float,
+        "input_cost_per_million_tokens": float,
+        "output_cost_per_million_tokens": float,
+        "block_llm_when_budget_exceeded": bool,
         "bot_paused": bool,
     }
     for key, caster in editable.items():

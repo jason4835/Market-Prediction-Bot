@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from src.config import get_settings
 from src.models import Market
+from src.research.category import classify_market
 from src.scanners.base import (
     NormalizedMarket,
     compute_spread,
@@ -30,6 +31,7 @@ def _upsert_market(db: Session, m: NormalizedMarket) -> Market:
     )
     spread = compute_spread(m)
     score = opportunity_score(m)
+    category = classify_market(m.question)
     if row is None:
         row = Market(
             source=m.source,
@@ -42,6 +44,7 @@ def _upsert_market(db: Session, m: NormalizedMarket) -> Market:
             expires_at=m.expires_at,
             spread=spread,
             opportunity_score=score,
+            category=category,
             fetched_at=local_now(),
         )
         db.add(row)
@@ -54,6 +57,7 @@ def _upsert_market(db: Session, m: NormalizedMarket) -> Market:
         row.expires_at = m.expires_at
         row.spread = spread
         row.opportunity_score = score
+        row.category = category
         row.fetched_at = local_now()
     return row
 

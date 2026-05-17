@@ -82,11 +82,16 @@ def estimate(
         .replace("{historical_context}", historical_context or "(none)")
     )
 
+    from src.llm.usage import track_messages_create
+
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
 
     try:
-        msg = client.messages.create(
+        msg = track_messages_create(
+            client,
             model=settings.ANTHROPIC_MODEL,
+            operation="probability_prediction",
+            market_id=market.id,
             max_tokens=800,
             messages=[{"role": "user", "content": user_msg}],
         )
@@ -94,8 +99,11 @@ def estimate(
     except (json.JSONDecodeError, ValidationError) as exc:
         log.warning("Prediction JSON invalid, retrying once: %s", exc)
         try:
-            msg = client.messages.create(
+            msg = track_messages_create(
+                client,
                 model=settings.ANTHROPIC_MODEL,
+                operation="json_retry",
+                market_id=market.id,
                 max_tokens=800,
                 messages=[
                     {"role": "user", "content": user_msg},

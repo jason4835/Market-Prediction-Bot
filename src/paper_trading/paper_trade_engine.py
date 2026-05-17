@@ -60,6 +60,7 @@ def open_trade(
         unrealized_pnl=0.0,
         realized_pnl=0.0,
         status="OPEN",
+        category=getattr(prediction, "category", None) or (market.category or "other"),
     )
     db.add(trade)
     db.commit()
