@@ -28,19 +28,22 @@ def _contracts(size_dollars: float, entry_price: float) -> float:
 def _pnl_per_unit(side: str, entry_price: float, current_price: float) -> float:
     """PnL per dollar of contract cost.
 
-    For a binary contract priced in [0,1] with payout 1 on win:
-      YES: payout = (current - entry) / entry  per dollar invested
-      NO:  payout = ((1-current) - (1-entry)) / (1-entry) per dollar invested
+    Convention used throughout the engine: `entry_price` and `current_price`
+    are always the price of the side you BOUGHT (NO trades store the NO
+    price, YES trades store the YES price). With that convention the math
+    is identical for both sides:
+
+        pnl_per_dollar = (current_price_of_side - entry_price_of_side) / entry_price_of_side
+
+    NO contract bought at $0.885, now trading at $0.925:
+        (0.925 - 0.885) / 0.885 = +4.5%  ✓
+
+    NO contract bought at $0.885, market resolves NO (price -> 1.00):
+        (1.00 - 0.885) / 0.885 = +13.0%  ✓ (matches 1/entry payout - 1)
     """
-    if side == "YES":
-        if entry_price <= 0:
-            return 0.0
-        return (current_price - entry_price) / entry_price
-    # NO
-    e = 1.0 - entry_price
-    if e <= 0:
+    if entry_price <= 0:
         return 0.0
-    return ((1.0 - current_price) - e) / e
+    return (current_price - entry_price) / entry_price
 
 
 def open_trade(
@@ -89,9 +92,8 @@ def close_trade(db: Session, trade_id: int, exit_price: float) -> PaperTrade | N
 
 
 def settle_expired(db: Session) -> int:
-    """Close positions whose markets have expired, using last known price.
-
-    Caller is responsible for invoking mark_to_market() afterwards.
+    """Close positions whose markets have expired, using last known price for
+    the side held. Caller is responsible for invoking mark_to_market() afterwards.
     """
     now = local_now()
     open_trades = db.scalars(select(PaperTrade).where(PaperTrade.status == "OPEN")).all()
@@ -99,7 +101,8 @@ def settle_expired(db: Session) -> int:
     for t in open_trades:
         market = db.get(Market, t.market_id)
         if market and market.expires_at and market.expires_at <= now:
-            close_trade(db, t.id, market.yes_price)
+            exit_price = float(market.yes_price if t.side == "YES" else market.no_price)
+            close_trade(db, t.id, exit_price)
             closed += 1
     return closed
 
