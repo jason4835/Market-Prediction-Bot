@@ -400,34 +400,79 @@ def api_calibration_by_category(db: Session = Depends(get_session)):
 
 @router.get("/sources/performance")
 def api_sources_performance(limit: int = 200, sort: str = "accuracy", db: Session = Depends(get_session)):
-    rows = list(db.scalars(select(SourcePerformance)).all())
+    """List every research source ever used, joining performance rollups when
+    available. Sources with no resolved predictions still appear with a
+    mention count so the operator can see what feeds are pulling weight."""
+    from src.models import SourceMention
+
+    # All sources we've ever touched, with mention counts
+    mention_counts = dict(
+        db.execute(
+            select(SourceMention.source_id, func.count(SourceMention.id))
+            .group_by(SourceMention.source_id)
+        ).all()
+    )
+    perf_by_source: dict[int, list[SourcePerformance]] = {}
+    for sp in db.scalars(select(SourcePerformance)).all():
+        perf_by_source.setdefault(sp.source_id, []).append(sp)
+
+    sources = list(db.scalars(select(ResearchSource)).all())
     out = []
-    for sp in rows:
-        src = db.get(ResearchSource, sp.source_id)
-        accuracy = (sp.correct_predictions / sp.resolved_predictions) if sp.resolved_predictions else 0.0
-        out.append({
-            "source_id": sp.source_id,
-            "name": src.name if src else "?",
-            "url": src.url if src else "",
-            "source_type": src.source_type if src else "",
-            "category": sp.category,
-            "total_mentions": sp.total_mentions,
-            "linked_predictions": sp.linked_predictions,
-            "resolved_predictions": sp.resolved_predictions,
-            "correct_predictions": sp.correct_predictions,
-            "accuracy": accuracy,
-            "avg_brier": sp.avg_brier,
-            "avg_edge": sp.avg_edge,
-            "profitability_proxy": sp.profitability_proxy,
-            "updated_at": sp.updated_at.isoformat() if sp.updated_at else None,
-        })
-    key_map = {
-        "accuracy": lambda r: (-r["accuracy"], -r["resolved_predictions"]),
-        "resolved": lambda r: -r["resolved_predictions"],
-        "brier": lambda r: r["avg_brier"] if r["resolved_predictions"] else 1e9,
-        "edge": lambda r: -r["avg_edge"],
-    }
-    out.sort(key=key_map.get(sort, key_map["accuracy"]))
+    for src in sources:
+        perfs = perf_by_source.get(src.id, [])
+        if perfs:
+            # One row per (source, category) we have performance for
+            for sp in perfs:
+                accuracy = (sp.correct_predictions / sp.resolved_predictions) if sp.resolved_predictions else 0.0
+                out.append({
+                    "source_id": src.id,
+                    "name": src.name,
+                    "url": src.url,
+                    "source_type": src.source_type,
+                    "category": sp.category,
+                    "total_mentions": int(mention_counts.get(src.id, sp.total_mentions or 0)),
+                    "linked_predictions": sp.linked_predictions,
+                    "resolved_predictions": sp.resolved_predictions,
+                    "correct_predictions": sp.correct_predictions,
+                    "accuracy": accuracy,
+                    "avg_brier": sp.avg_brier,
+                    "avg_edge": sp.avg_edge,
+                    "profitability_proxy": sp.profitability_proxy,
+                    "updated_at": sp.updated_at.isoformat() if sp.updated_at else None,
+                })
+        else:
+            out.append({
+                "source_id": src.id,
+                "name": src.name,
+                "url": src.url,
+                "source_type": src.source_type,
+                "category": src.category,
+                "total_mentions": int(mention_counts.get(src.id, 0)),
+                "linked_predictions": 0,
+                "resolved_predictions": 0,
+                "correct_predictions": 0,
+                "accuracy": 0.0,
+                "avg_brier": 0.0,
+                "avg_edge": 0.0,
+                "profitability_proxy": 0.0,
+                "updated_at": None,
+            })
+
+    # Sorting: rows with resolved data rank by the chosen metric; rows with
+    # zero resolved fall to the bottom (sorted by mention count desc).
+    def sort_key(r):
+        has_data = r["resolved_predictions"] > 0
+        if not has_data:
+            return (1, -r["total_mentions"])
+        primary = {
+            "accuracy": (-r["accuracy"], -r["resolved_predictions"]),
+            "resolved": (-r["resolved_predictions"],),
+            "brier":    (r["avg_brier"],),
+            "edge":     (-r["avg_edge"],),
+        }.get(sort, (-r["accuracy"], -r["resolved_predictions"]))
+        return (0,) + tuple(primary)
+
+    out.sort(key=sort_key)
     return out[:limit]
 
 
