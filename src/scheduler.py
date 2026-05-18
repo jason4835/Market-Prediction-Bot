@@ -10,7 +10,12 @@ from sqlalchemy import func, select, update
 from src.config import get_settings
 from src.database import session_scope
 from src.models import BotSettings, Market, PaperTrade, Prediction, ResearchBrief, WatchlistSignal
-from src.paper_trading.paper_trade_engine import mark_to_market, open_trade, settle_expired
+from src.paper_trading.paper_trade_engine import (
+    mark_to_market,
+    open_trade,
+    settle_expired,
+    settle_resolved_markets,
+)
 from src.paper_trading.performance_metrics import snapshot_performance
 from src.prediction.drift import capture_due_checkpoints, capture_resolution_drift
 from src.prediction.edge_calculator import is_tradeable, pick_side, signed_edge_for_side
@@ -374,16 +379,19 @@ def run_analytics_maintenance() -> None:
 
 
 def run_quick_refresh() -> None:
-    """Fast loop: re-scan markets and mark open positions to market.
+    """Fast loop: re-scan, settle resolved/expired markets, mark to market.
 
-    No research, no LLM, no new trades. Only refreshes account stat cards so
-    the dashboard reflects current prices between full cycles.
+    No research, no LLM, no new trades. Detects markets that Polymarket has
+    resolved early (e.g. team eliminated, election called) and closes our
+    open positions at the final price — without this, those trades would sit
+    open until their nominal expires_at.
     """
     try:
         if _is_paused():
             return
         with session_scope() as db:
             scan_all(db)
+            settle_resolved_markets(db)
             settle_expired(db)
             mark_to_market(db)
     except Exception as exc:

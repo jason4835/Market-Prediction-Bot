@@ -61,6 +61,34 @@ def _parse_outcome_prices(raw: Any) -> tuple[float, float] | None:
         return None
 
 
+def fetch_resolution_status(external_id: str) -> tuple[bool, float | None]:
+    """Synchronous single-market resolution check against Polymarket Gamma.
+
+    Returns (is_closed, final_yes_price). Bypasses the active=true filter the
+    main scanner uses, so it can see markets after they've been closed or
+    resolved early (e.g., a team-eliminated NBA Finals winner market that we
+    still hold a paper position on).
+    """
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.get(GAMMA_URL, params={"id": external_id})
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:
+        log.warning("Polymarket resolution check failed for %s: %s", external_id, exc)
+        return False, None
+
+    rows = data if isinstance(data, list) else data.get("markets", [])
+    for row in rows:
+        if str(row.get("id")) != str(external_id):
+            continue
+        is_closed = bool(row.get("closed", False))
+        prices = _parse_outcome_prices(row.get("outcomePrices") or row.get("outcome_prices"))
+        yes_price = prices[0] if prices else None
+        return is_closed, yes_price
+    return False, None
+
+
 class PolymarketScanner:
     source = "polymarket"
 
