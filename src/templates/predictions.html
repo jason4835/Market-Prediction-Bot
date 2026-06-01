@@ -5,10 +5,15 @@
 <div class="controls">
   <button class="btn" data-action="/api/run-prediction" title="Run Claude on the latest research briefs">Run prediction</button>
 </div>
+<p class="muted" style="font-size:13px;">
+  <strong>Mkt p</strong> = market price · <strong>Raw p</strong> = Claude's estimate ·
+  <strong>Eff p</strong> = calibration-shrunk probability we actually trade on ·
+  <strong>Trust</strong> = how far we let Claude pull us from the market (grows as a category proves out).
+</p>
 <div class="table-wrap">
   <table class="data"><thead><tr>
     <th>Market</th><th>Platform</th>
-    <th class="num">Est p</th><th class="num">Mkt p</th><th class="num">Conf</th>
+    <th class="num">Mkt p</th><th class="num">Raw p</th><th class="num">Eff p</th><th class="num">Trust</th><th class="num">Conf</th>
     <th>Bull case</th><th>Bear case</th><th>Created</th>
   </tr></thead><tbody id="tbl-predictions-full"></tbody></table>
 </div>

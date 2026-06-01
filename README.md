@@ -181,6 +181,47 @@ Scheduler picks up a third job: `analytics_maintenance` every 5
 minutes (drift checkpoints + outcome resolution). No LLM, no scans,
 no new trades — purely incremental bookkeeping.
 
+## v2 strategy — calibration shrinkage, cost-aware edge, divergence hunting
+
+v1.x bet Claude's raw probability whenever it differed from the market by a
+fixed threshold. That implicitly assumed an LLM reading public RSS can
+out-forecast a liquid betting market — a weak premise. v2 reframes the whole
+strategy around *finding structural mispricing* and *only trusting the
+forecaster in proportion to demonstrated skill*.
+
+- **Calibration shrinkage.** We no longer trade Claude's raw number. The
+  probability used for edge and sizing is a Bayesian blend toward the market
+  price: `p_used = w·p_claude + (1−w)·p_market`. The trust weight `w` starts
+  small (default 0.35) and only grows for a category as it accumulates
+  well-calibrated resolved predictions. With no track record we barely deviate
+  from the market — so the system grows into edge instead of front-loading
+  risk on an unproven thesis. The Predictions page shows Mkt p / Raw p / Eff p
+  / Trust side by side. `estimated_probability` stays raw so calibration still
+  measures Claude's true skill.
+- **Cost-aware net edge.** Edge is now computed *after* the half-spread you pay
+  to cross the book on entry. A 4% raw edge on a 4% spread is ~0% real edge —
+  these no longer pass the gate.
+- **Trust-scaled fractional Kelly.** Position size uses fractional Kelly
+  (configurable `base_kelly_fraction`, default quarter-Kelly) scaled DOWN by
+  the category's earned trust. Unproven categories bet ~30% of base; proven
+  ones bet full. Sizing on an uncalibrated probability was the PSG-style
+  footgun; this defuses it.
+- **Demonstrated-negative-skill category skip.** After `category_skip_min_resolved`
+  resolutions, a category whose realized Brier is worse than a coin flip
+  (>0.25) is auto-skipped. The system prunes its own dead branches.
+- **Cross-platform divergence scanner.** The same event priced differently on
+  Kalshi vs Polymarket is structural mispricing, not a forecast — the
+  highest-quality edge available. After each scan we fuzzy-match markets across
+  venues, record gaps ≥ `divergence_min_gap`, and push the cheap leg to the
+  front of the research queue. Visible on `/metrics`.
+- **Edge-aware research selection.** Research is no longer fed the
+  highest-volume (= most efficient) markets. Priority now leads with
+  divergence and recent price movement, with liquidity log-compressed so it
+  informs but doesn't dominate.
+
+New API: `GET /api/divergences`. New settings under "Strategy v2 — calibration
+shrinkage & sizing". All new columns auto-migrate.
+
 ## Roadmap (out of scope for MVP)
 
 - Real order execution against Kalshi / Polymarket

@@ -13,6 +13,18 @@
 </div>
 
 <section>
+  <h2>Cross-platform divergences <span class="muted" style="font-size:13px;">(same event, different price on Kalshi vs Polymarket — the structural edge)</span></h2>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th class="num">Gap</th><th class="num">Match</th><th>Cheaper</th>
+      <th>Question A</th><th class="num">YES A</th>
+      <th>Question B</th><th class="num">YES B</th>
+      <th>Detected</th>
+    </tr></thead><tbody id="tbl-divergences"></tbody></table>
+  </div>
+</section>
+
+<section>
   <h2>Cumulative P/L</h2>
   <div class="chart-wrap"><canvas id="pnl-chart"></canvas></div>
 </section>
@@ -117,6 +129,7 @@
   PMBot.pollEndpoint("/api/sources/performance?sort=accuracy", PMBot.renderSources, 15000);
   PMBot.pollEndpoint("/api/llm-usage", PMBot.renderLLMUsage, 15000);
   PMBot.pollEndpoint("/api/drift", PMBot.renderDrift, 15000);
+  PMBot.pollEndpoint("/api/divergences", PMBot.renderDivergences, 15000);
   document.getElementById("sources-sort")?.addEventListener("change", (e) => {
     fetch("/api/sources/performance?sort=" + e.target.value, { credentials: "same-origin" })
       .then((r) => r.json()).then(PMBot.renderSources);

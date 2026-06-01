@@ -17,13 +17,15 @@ from src.paper_trading.paper_trade_engine import (
     settle_resolved_markets,
 )
 from src.paper_trading.performance_metrics import snapshot_performance
+from src.prediction.calibration import shrink_probability
 from src.prediction.drift import capture_due_checkpoints, capture_resolution_drift
-from src.prediction.edge_calculator import is_tradeable, pick_side, signed_edge_for_side
+from src.prediction.edge_calculator import is_tradeable, net_edge_for_side, pick_side, signed_edge_for_side
 from src.prediction.probability_estimator import estimate
 from src.prediction.resolver import resolve_closed_trades, resolve_expired_markets, resolve_prediction
 from src.research.brief_generator import generate_brief
 from src.risk.validate_risk import RiskDecision, kill_switch_active, validate_and_size
 from src.scanners import scan_all
+from src.scanners.divergence import detect_divergences, diverging_market_ids
 from src.utils.logging import get_logger
 from src.utils.time import get_local_tz, local_now
 
@@ -121,7 +123,50 @@ def _is_paused() -> bool:
 def run_scan_step() -> int:
     with session_scope() as db:
         rows = scan_all(db)
+        # Detect cross-platform mispricing right after scanning, while prices
+        # are fresh. Cheap, no LLM.
+        try:
+            detect_divergences(db)
+        except Exception as exc:
+            log.warning("Divergence detection failed (non-fatal): %s", exc)
         return len(rows)
+
+
+def _research_priority(db, markets: list, diverging: set[int]) -> list:
+    """Rank markets for research by EXPECTED MISPRICING, not raw liquidity.
+
+    A senior-quant correction: opportunity_score ranks by volume, i.e. it
+    feeds the most EFFICIENT markets to the forecaster — exactly where edge is
+    least likely. We instead prioritize:
+      1. Cross-platform divergence (real structural mispricing) — big boost.
+      2. Recent large price moves (drift) — the market is unsettled, news is
+         being absorbed, a fresh read can land.
+      3. Moderate liquidity — enough to be real, not so much it's perfectly
+         efficient (we softly penalize the very highest-volume names).
+    """
+    from src.models import PredictionDrift
+
+    def recent_abs_drift(market_id: int) -> float:
+        val = db.scalar(
+            select(func.max(PredictionDrift.drift_absolute)).where(
+                PredictionDrift.market_id == market_id
+            )
+        )
+        return float(val or 0.0)
+
+    scored = []
+    for m in markets:
+        base = float(m.opportunity_score or 0.0)
+        # Compress raw opportunity (liquidity) with a log so it informs but
+        # doesn't dominate; mispricing signals lead.
+        import math
+        liquidity_term = math.log1p(max(0.0, base))
+        divergence_term = 5.0 if m.id in diverging else 0.0
+        drift_term = 3.0 * recent_abs_drift(m.id)
+        score = divergence_term + drift_term + 0.5 * liquidity_term
+        scored.append((score, m))
+    scored.sort(key=lambda t: t[0], reverse=True)
+    return [m for _, m in scored]
 
 
 def _cooldown_cutoff(db) -> datetime:
@@ -150,9 +195,13 @@ def run_research_step(max_markets: Optional[int] = None) -> int:
     created = 0
     with session_scope() as db:
         cutoff = _cooldown_cutoff(db)
-        rows = list(
-            db.scalars(select(Market).order_by(Market.opportunity_score.desc()).limit(n * 3)).all()
+        # Pull a wide candidate set, then rank by expected-mispricing rather
+        # than raw liquidity.
+        candidates = list(
+            db.scalars(select(Market).order_by(Market.opportunity_score.desc()).limit(n * 8)).all()
         )
+        diverging = diverging_market_ids(db)
+        rows = _research_priority(db, candidates, diverging)
         for m in rows:
             if created >= n:
                 break
@@ -196,10 +245,19 @@ def run_prediction_step(max_markets: Optional[int] = None) -> int:
                 continue
             try:
                 result = estimate(market, brief)
+                # Calibration shrinkage: blend Claude's raw estimate toward the
+                # market price by how much trust this category has earned.
+                shrink = shrink_probability(
+                    db,
+                    category=market.category or "other",
+                    raw_probability=float(result.estimated_probability),
+                    market_probability=float(market.yes_price or 0.0),
+                    confidence=float(result.confidence),
+                )
                 pred = Prediction(
                     market_id=market.id,
                     brief_id=brief.id,
-                    estimated_probability=result.estimated_probability,
+                    estimated_probability=result.estimated_probability,  # RAW — for calibration
                     confidence=result.confidence,
                     reasoning_summary=result.reasoning_summary,
                     bull_case=result.main_bull_case,
@@ -208,10 +266,18 @@ def run_prediction_step(max_markets: Optional[int] = None) -> int:
                     model=get_settings().ANTHROPIC_MODEL,
                     category=market.category or "other",
                     initial_market_probability=float(market.yes_price or 0.0),
+                    effective_probability=shrink.effective_probability,  # SHRUNK — for trading
+                    trust_weight=shrink.trust_weight,
                 )
                 db.add(pred)
                 db.commit()
                 db.refresh(pred)
+                log.info(
+                    "Prediction market=%s raw=%.3f mkt=%.3f -> effective=%.3f (trust=%.2f, n=%d, brier=%.3f)",
+                    market.id, result.estimated_probability, market.yes_price,
+                    shrink.effective_probability, shrink.trust_weight,
+                    shrink.n_resolved, shrink.category_brier,
+                )
 
                 decision: RiskDecision = validate_and_size(db, pred, market)
                 if decision.approved:
@@ -253,8 +319,11 @@ def _maybe_create_watchlist_signal(db, market: Market, pred: Prediction, skip_re
     ONLY and never become paper trades automatically.
     """
     bot = _get_bot_settings(db)
-    side = pick_side(pred.estimated_probability, market.yes_price)
-    edge = signed_edge_for_side(pred.estimated_probability, market.yes_price, side)
+    # Watchlist evaluates on the same shrunk probability and net edge the
+    # trade gate uses, so a signal reflects a real (post-cost) opportunity.
+    p_used = float(getattr(pred, "effective_probability", 0.0) or 0.0) or float(pred.estimated_probability)
+    side = pick_side(p_used, market.yes_price)
+    edge = net_edge_for_side(p_used, market.yes_price, market.no_price, side)
 
     if edge < bot.watchlist_min_edge or pred.confidence < bot.watchlist_confidence_threshold:
         return

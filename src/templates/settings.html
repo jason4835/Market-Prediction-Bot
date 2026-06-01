@@ -94,6 +94,34 @@
   </fieldset>
 
   <fieldset>
+    <legend>Strategy v2 — calibration shrinkage &amp; sizing</legend>
+    <label>Base Kelly fraction
+      <input type="number" step="0.01" min="0" max="1" name="base_kelly_fraction" />
+      <small class="hint">Fraction of full Kelly for a fully-trusted signal. 0.25 = quarter-Kelly. Scaled DOWN by trust for unproven categories.</small>
+    </label>
+    <label>Base trust weight
+      <input type="number" step="0.01" min="0" max="1" name="base_trust_weight" />
+      <small class="hint">How much we trust Claude with ZERO track record. 0.35 = move only 35% from market price toward Claude's estimate.</small>
+    </label>
+    <label>Max trust weight
+      <input type="number" step="0.01" min="0" max="1" name="max_trust_weight" />
+      <small class="hint">Ceiling on trust once a category is well-proven. 0.85 = never fully ignore the market.</small>
+    </label>
+    <label>Trust sample K
+      <input type="number" step="1" min="1" name="trust_sample_k" />
+      <small class="hint">Smoothing: resolved predictions needed before trust ramps meaningfully. Higher = more skeptical.</small>
+    </label>
+    <label>Category skip min resolved
+      <input type="number" step="1" min="1" name="category_skip_min_resolved" />
+      <small class="hint">After this many resolved predictions, auto-skip a category whose realized Brier is worse than a coin flip.</small>
+    </label>
+    <label>Divergence min gap
+      <input type="number" step="0.01" min="0" max="1" name="divergence_min_gap" />
+      <small class="hint">Minimum cross-platform price gap to flag as a divergence signal. 0.05 = 5¢.</small>
+    </label>
+  </fieldset>
+
+  <fieldset>
     <legend>Market price band (dead-market filter)</legend>
     <label>Min YES price
       <input type="number" step="0.01" min="0" max="1" name="min_yes_price" />

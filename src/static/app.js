@@ -281,12 +281,14 @@
   PMBot.renderPredictionsFull = function (data) {
     const tbody = document.getElementById("tbl-predictions-full");
     if (!tbody) return;
-    if (!data.length) { tbody.innerHTML = emptyRow(8, "No predictions yet — they're created during the Predict step."); return; }
+    if (!data.length) { tbody.innerHTML = emptyRow(10, "No predictions yet — they're created during the Predict step."); return; }
     tbody.innerHTML = data.map((p) =>
       `<tr><td class="q" title="${escapeAttr(p.market_title)}">${escapeHtml(p.market_title)}</td>
        <td><span class="badge">${p.platform}</span></td>
-       <td class="num">${fmt(p.estimated_probability, 3)}</td>
        <td class="num">${fmt(p.market_probability, 3)}</td>
+       <td class="num">${fmt(p.estimated_probability, 3)}</td>
+       <td class="num"><strong>${fmt(p.effective_probability, 3)}</strong></td>
+       <td class="num">${fmtPct(p.trust_weight)}</td>
        <td class="num">${fmt(p.confidence, 2)}</td>
        <td>${escapeHtml(p.bull_case || "")}</td>
        <td>${escapeHtml(p.bear_case || "")}</td>
@@ -555,6 +557,25 @@
       },
     });
   }
+
+  PMBot.renderDivergences = function (rows) {
+    const tbody = document.getElementById("tbl-divergences");
+    if (!tbody) return;
+    if (!rows.length) {
+      tbody.innerHTML = emptyRow(8, "No cross-platform divergences right now — needs the same event live on both Kalshi and Polymarket.");
+      return;
+    }
+    tbody.innerHTML = rows.map((d) =>
+      `<tr><td class="num"><strong>${fmt(d.gap, 3)}</strong></td>
+       <td class="num">${fmtPct(d.similarity)}</td>
+       <td><span class="badge green">${d.cheaper_source}</span></td>
+       <td class="q" title="${escapeAttr(d.question_a)}">${escapeHtml(d.question_a)}</td>
+       <td class="num">${fmt(d.yes_price_a, 3)}</td>
+       <td class="q" title="${escapeAttr(d.question_b)}">${escapeHtml(d.question_b)}</td>
+       <td class="num">${fmt(d.yes_price_b, 3)}</td>
+       <td>${fmtDate(d.detected_at)}</td></tr>`
+    ).join("");
+  };
 
   // -------- v1.5 renderers --------
 

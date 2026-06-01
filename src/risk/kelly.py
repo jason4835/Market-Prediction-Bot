@@ -17,3 +17,12 @@ def full_kelly(p: float, price: float) -> float:
 
 def quarter_kelly(p: float, price: float) -> float:
     return 0.25 * full_kelly(p, price)
+
+
+def fractional_kelly(p: float, price: float, fraction: float) -> float:
+    """Kelly fraction scaled by `fraction`. Fractional Kelly is the standard
+    defense against estimation error: if your probability is uncertain (and an
+    LLM's always is), bet a fraction of full Kelly to cut variance and reduce
+    the cost of being wrong. We scale `fraction` further by demonstrated trust
+    so unproven signals bet tiny."""
+    return max(0.0, min(1.0, fraction)) * full_kelly(p, price)

@@ -83,6 +83,11 @@ class Prediction(Base):
     model: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     category: Mapped[str] = mapped_column(String(32), default="other", nullable=False, index=True)
     initial_market_probability: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # v2: calibration-shrunk probability actually used for edge/sizing, plus the
+    # trust weight that produced it. estimated_probability stays RAW so that
+    # calibration/Brier measure Claude's true skill, not the shrunk number.
+    effective_probability: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    trust_weight: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
 
     market: Mapped[Market] = relationship("Market")
@@ -196,6 +201,17 @@ class BotSettings(Base):
     # gleefully buys 480k contracts at 0.001¢. These bounds skip both tails.
     min_yes_price: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
     max_yes_price: Mapped[float] = mapped_column(Float, default=0.95, nullable=False)
+
+    # v2 — calibration shrinkage + sizing discipline
+    base_kelly_fraction: Mapped[float] = mapped_column(Float, default=0.25, nullable=False)
+    base_trust_weight: Mapped[float] = mapped_column(Float, default=0.35, nullable=False)
+    max_trust_weight: Mapped[float] = mapped_column(Float, default=0.85, nullable=False)
+    trust_sample_k: Mapped[float] = mapped_column(Float, default=20.0, nullable=False)
+    # Categories with >= this many resolved predictions AND realized Brier worse
+    # than coin-flip get auto-skipped — demonstrated negative skill.
+    category_skip_min_resolved: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    # Cross-platform divergence: minimum |price gap| to flag as a signal.
+    divergence_min_gap: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
 
 
 class WatchlistSignal(Base):
@@ -326,3 +342,29 @@ class PredictionDrift(Base):
     hours_since_prediction: Mapped[float] = mapped_column(Float, nullable=False)
     checkpoint_label: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     captured_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class MarketDivergence(Base):
+    """A detected cross-platform price gap for the same (or near-same) event.
+
+    This is the highest-quality edge signal in the system: when Kalshi and
+    Polymarket price the same outcome differently, that gap is structural
+    mispricing, not a forecast. The cheap leg is the trade candidate; we boost
+    it to the front of the research queue.
+    """
+
+    __tablename__ = "market_divergences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    market_a_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    market_b_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), nullable=False, index=True)
+    source_a: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_b: Mapped[str] = mapped_column(String(32), nullable=False)
+    question_a: Mapped[str] = mapped_column(Text, nullable=False)
+    question_b: Mapped[str] = mapped_column(Text, nullable=False)
+    yes_price_a: Mapped[float] = mapped_column(Float, nullable=False)
+    yes_price_b: Mapped[float] = mapped_column(Float, nullable=False)
+    gap: Mapped[float] = mapped_column(Float, nullable=False, index=True)  # |a - b|
+    similarity: Mapped[float] = mapped_column(Float, nullable=False)  # 0-1 fuzzy match
+    cheaper_source: Mapped[str] = mapped_column(String(32), nullable=False)
+    detected_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)

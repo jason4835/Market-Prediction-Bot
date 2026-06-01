@@ -14,6 +14,7 @@ from src.models import (
     BotSettings,
     LLMUsage,
     Market,
+    MarketDivergence,
     PaperAccount,
     PaperTrade,
     Prediction,
@@ -161,6 +162,9 @@ def api_predictions(
                 "market_title": market.question if market else "",
                 "platform": market.source if market else "",
                 "estimated_probability": p.estimated_probability,
+                "effective_probability": getattr(p, "effective_probability", 0.0),
+                "trust_weight": getattr(p, "trust_weight", 0.0),
+                "category": getattr(p, "category", "other"),
                 "market_probability": market.yes_price if market else None,
                 "confidence": p.confidence,
                 "reasoning_summary": p.reasoning_summary,
@@ -642,6 +646,29 @@ def api_drift_by_category(db: Session = Depends(get_session)):
     return out
 
 
+@router.get("/divergences")
+def api_divergences(limit: int = 100, db: Session = Depends(get_session)):
+    rows = list(
+        db.scalars(select(MarketDivergence).order_by(desc(MarketDivergence.gap)).limit(limit)).all()
+    )
+    return [
+        {
+            "id": d.id,
+            "source_a": d.source_a,
+            "source_b": d.source_b,
+            "question_a": d.question_a,
+            "question_b": d.question_b,
+            "yes_price_a": d.yes_price_a,
+            "yes_price_b": d.yes_price_b,
+            "gap": d.gap,
+            "similarity": d.similarity,
+            "cheaper_source": d.cheaper_source,
+            "detected_at": d.detected_at.isoformat() if d.detected_at else None,
+        }
+        for d in rows
+    ]
+
+
 # ---------- controls ----------
 
 
@@ -808,6 +835,12 @@ def get_settings_route(db: Session = Depends(get_session)):
         "max_positions_per_market": row.max_positions_per_market,
         "min_yes_price": row.min_yes_price,
         "max_yes_price": row.max_yes_price,
+        "base_kelly_fraction": row.base_kelly_fraction,
+        "base_trust_weight": row.base_trust_weight,
+        "max_trust_weight": row.max_trust_weight,
+        "trust_sample_k": row.trust_sample_k,
+        "category_skip_min_resolved": row.category_skip_min_resolved,
+        "divergence_min_gap": row.divergence_min_gap,
         "bot_paused": row.bot_paused,
     }
 
@@ -841,6 +874,12 @@ def post_settings(payload: dict = Body(...), db: Session = Depends(get_session))
         "max_positions_per_market": int,
         "min_yes_price": float,
         "max_yes_price": float,
+        "base_kelly_fraction": float,
+        "base_trust_weight": float,
+        "max_trust_weight": float,
+        "trust_sample_k": float,
+        "category_skip_min_resolved": int,
+        "divergence_min_gap": float,
         "bot_paused": bool,
     }
     for key, caster in editable.items():

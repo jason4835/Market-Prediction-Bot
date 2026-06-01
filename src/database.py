@@ -77,6 +77,15 @@ _PENDING_COLUMNS: list[tuple[str, str, str]] = [
     # v1.6.1 extreme-price filter
     ("settings", "min_yes_price", "DOUBLE PRECISION NOT NULL DEFAULT 0.05"),
     ("settings", "max_yes_price", "DOUBLE PRECISION NOT NULL DEFAULT 0.95"),
+    # v2 calibration shrinkage + sizing discipline
+    ("predictions", "effective_probability", "DOUBLE PRECISION NOT NULL DEFAULT 0.0"),
+    ("predictions", "trust_weight", "DOUBLE PRECISION NOT NULL DEFAULT 0.0"),
+    ("settings", "base_kelly_fraction", "DOUBLE PRECISION NOT NULL DEFAULT 0.25"),
+    ("settings", "base_trust_weight", "DOUBLE PRECISION NOT NULL DEFAULT 0.35"),
+    ("settings", "max_trust_weight", "DOUBLE PRECISION NOT NULL DEFAULT 0.85"),
+    ("settings", "trust_sample_k", "DOUBLE PRECISION NOT NULL DEFAULT 20.0"),
+    ("settings", "category_skip_min_resolved", "INTEGER NOT NULL DEFAULT 15"),
+    ("settings", "divergence_min_gap", "DOUBLE PRECISION NOT NULL DEFAULT 0.05"),
 ]
 
 
