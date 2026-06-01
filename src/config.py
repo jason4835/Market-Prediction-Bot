@@ -61,6 +61,16 @@ class Settings(BaseSettings):
     # Research
     RSS_FEEDS: str = "https://feeds.reuters.com/reuters/topNews,https://feeds.bbci.co.uk/news/rss.xml"
 
+    # Kalshi series tickers to scan. The generic open-markets feed is flooded
+    # with auto-generated multi-leg parlay markets (KXMVE...) that never reach
+    # the real liquid single markets, so we query curated series instead.
+    # Comma-separated; override via env to add/remove. Weather + macro by default.
+    KALSHI_SERIES: str = (
+        "KXHIGHNY,KXHIGHLAX,KXHIGHCHI,KXHIGHMIA,KXHIGHAUS,KXHIGHDEN,KXHIGHPHIL,"
+        "KXHIGHWASHDC,KXHIGHBOS,KXHIGHATL,"
+        "KXCPIYOY,KXU3,KXFEDDECISION,KXBTCD,KXETHD"
+    )
+
     @field_validator("RSS_FEEDS")
     @classmethod
     def _strip_feeds(cls, v: str) -> str:
@@ -69,6 +79,10 @@ class Settings(BaseSettings):
     @property
     def rss_feed_list(self) -> list[str]:
         return [f.strip() for f in self.RSS_FEEDS.split(",") if f.strip()]
+
+    @property
+    def kalshi_series_list(self) -> list[str]:
+        return [s.strip() for s in self.KALSHI_SERIES.split(",") if s.strip()]
 
     @property
     def database_url(self) -> str:
