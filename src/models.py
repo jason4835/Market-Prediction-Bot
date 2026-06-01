@@ -181,6 +181,14 @@ class BotSettings(Base):
     output_cost_per_million_tokens: Mapped[float] = mapped_column(Float, default=15.00, nullable=False)
     block_llm_when_budget_exceeded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
+    # v1.6 — scale-in support. When True, the bot can ADD to an existing
+    # same-side position on a market if the new entry's edge is materially
+    # better than the best existing entry's edge. Opposite-side stacking on
+    # the same market is still always blocked (no accidental hedging-flat).
+    allow_scale_in: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    scale_in_min_edge_improvement: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
+    max_positions_per_market: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+
 
 class WatchlistSignal(Base):
     __tablename__ = "watchlist_signals"

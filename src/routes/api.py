@@ -803,6 +803,9 @@ def get_settings_route(db: Session = Depends(get_session)):
         "input_cost_per_million_tokens": row.input_cost_per_million_tokens,
         "output_cost_per_million_tokens": row.output_cost_per_million_tokens,
         "block_llm_when_budget_exceeded": row.block_llm_when_budget_exceeded,
+        "allow_scale_in": row.allow_scale_in,
+        "scale_in_min_edge_improvement": row.scale_in_min_edge_improvement,
+        "max_positions_per_market": row.max_positions_per_market,
         "bot_paused": row.bot_paused,
     }
 
@@ -831,6 +834,9 @@ def post_settings(payload: dict = Body(...), db: Session = Depends(get_session))
         "input_cost_per_million_tokens": float,
         "output_cost_per_million_tokens": float,
         "block_llm_when_budget_exceeded": bool,
+        "allow_scale_in": bool,
+        "scale_in_min_edge_improvement": float,
+        "max_positions_per_market": int,
         "bot_paused": bool,
     }
     for key, caster in editable.items():

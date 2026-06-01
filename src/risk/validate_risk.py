@@ -74,19 +74,61 @@ def validate_and_size(
     if settings.bot_paused:
         return RiskDecision(False, side, 0.0, edge, price, "Bot is paused")
 
-    # 3. No duplicate positions on the same market (any side). Prevents
-    # stacking the same bet across cycles or hedging the other side.
-    existing = db.scalar(
+    # 3. Same-market position rules:
+    #    a) Block opposite-side stacking on the same market (no accidental
+    #       hedging-to-flat).
+    #    b) Same-side stacking is allowed only when scale-in is enabled AND
+    #       the new entry's edge meaningfully beats the best existing entry.
+    #       Cap the count via max_positions_per_market.
+    opposite_side = db.scalar(
         select(PaperTrade.id).where(
             PaperTrade.market_id == market.id,
             PaperTrade.status == "OPEN",
+            PaperTrade.side != side,
         )
     )
-    if existing is not None:
+    if opposite_side is not None:
         return RiskDecision(
             False, side, 0.0, edge, price,
-            f"Already have an open position on this market (trade #{existing})",
+            f"Open opposite-side position exists on this market (trade #{opposite_side})",
         )
+
+    same_side = list(
+        db.scalars(
+            select(PaperTrade).where(
+                PaperTrade.market_id == market.id,
+                PaperTrade.status == "OPEN",
+                PaperTrade.side == side,
+            )
+        ).all()
+    )
+    if same_side:
+        if not getattr(settings, "allow_scale_in", True):
+            return RiskDecision(
+                False, side, 0.0, edge, price,
+                "Scale-in disabled; same-side position already open",
+            )
+        if len(same_side) >= int(settings.max_positions_per_market):
+            return RiskDecision(
+                False, side, 0.0, edge, price,
+                f"Already at max_positions_per_market ({settings.max_positions_per_market})",
+            )
+        # Edge at entry for each existing same-side trade. abs() so the
+        # comparison is meaningful regardless of side.
+        existing_edges = []
+        for t in same_side:
+            if t.side == "YES":
+                existing_edges.append(float(t.estimated_probability) - float(t.entry_price))
+            else:
+                existing_edges.append((1.0 - float(t.estimated_probability)) - (1.0 - float(t.entry_price)))
+        best_existing = max(existing_edges) if existing_edges else 0.0
+        min_improvement = float(settings.scale_in_min_edge_improvement)
+        if edge < best_existing + min_improvement:
+            return RiskDecision(
+                False, side, 0.0, edge, price,
+                f"Scale-in needs {min_improvement:.3f} edge improvement over best "
+                f"existing ({best_existing:.3f}); current edge {edge:.3f}",
+            )
 
     # 4. Edge / confidence thresholds
     if edge < settings.min_edge:

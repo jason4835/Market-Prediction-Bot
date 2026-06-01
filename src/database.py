@@ -70,6 +70,10 @@ _PENDING_COLUMNS: list[tuple[str, str, str]] = [
     ("settings", "input_cost_per_million_tokens", "DOUBLE PRECISION NOT NULL DEFAULT 3.00"),
     ("settings", "output_cost_per_million_tokens", "DOUBLE PRECISION NOT NULL DEFAULT 15.00"),
     ("settings", "block_llm_when_budget_exceeded", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    # v1.6 scale-in
+    ("settings", "allow_scale_in", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("settings", "scale_in_min_edge_improvement", "DOUBLE PRECISION NOT NULL DEFAULT 0.05"),
+    ("settings", "max_positions_per_market", "INTEGER NOT NULL DEFAULT 3"),
 ]
 
 
