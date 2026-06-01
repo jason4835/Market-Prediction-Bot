@@ -645,6 +645,20 @@ def api_drift_by_category(db: Session = Depends(get_session)):
 # ---------- controls ----------
 
 
+@router.post("/recompute-realized-pnl")
+def post_recompute_realized_pnl(db: Session = Depends(get_session)):
+    """One-shot: walk every CLOSED paper trade and rewrite its realized_pnl
+    using the current (corrected) PnL formula. Old NO-side closes from before
+    the May 17 inversion fix were left frozen with wrong values; this brings
+    them in line. Mark-to-market runs after to refresh account aggregates.
+    """
+    from src.paper_trading.paper_trade_engine import mark_to_market, recompute_all_realized_pnl
+
+    result = recompute_all_realized_pnl(db)
+    mark_to_market(db)
+    return result
+
+
 @router.post("/close-duplicates")
 def post_close_duplicates(db: Session = Depends(get_session)):
     """Clean up stacked positions and stacked watchlist signals from before

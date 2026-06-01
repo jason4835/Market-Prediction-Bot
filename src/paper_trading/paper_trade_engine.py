@@ -91,6 +91,37 @@ def close_trade(db: Session, trade_id: int, exit_price: float) -> PaperTrade | N
     return trade
 
 
+def recompute_all_realized_pnl(db: Session) -> dict:
+    """One-shot backfill: rewrite realized_pnl on every CLOSED trade using the
+    current (corrected) _pnl_per_unit formula. Old NO-side closes from before
+    the May 17 inversion fix have wrong values frozen on disk; this corrects
+    them.
+
+    Open trades are untouched — they self-correct on the next mark_to_market.
+
+    Returns {fixed, total, delta_realized} so the dashboard can flash the net
+    change in cumulative realized P/L after the fix.
+    """
+    closed = list(db.scalars(select(PaperTrade).where(PaperTrade.status == "CLOSED")).all())
+    old_total = sum(float(t.realized_pnl or 0.0) for t in closed)
+    fixed = 0
+    for t in closed:
+        if t.exit_price is None or t.entry_price is None:
+            continue
+        correct = _pnl_per_unit(t.side, float(t.entry_price), float(t.exit_price)) * float(t.size)
+        if abs(correct - float(t.realized_pnl or 0.0)) > 1e-6:
+            t.realized_pnl = correct
+            db.add(t)
+            fixed += 1
+    db.commit()
+    new_total = sum(float(t.realized_pnl or 0.0) for t in closed)
+    log.info(
+        "Realized P/L backfill: %d / %d trades corrected, net delta = $%.2f",
+        fixed, len(closed), new_total - old_total,
+    )
+    return {"fixed": fixed, "total": len(closed), "delta_realized": new_total - old_total}
+
+
 def settle_resolved_markets(db: Session) -> int:
     """Close open positions on markets that Polymarket has resolved early.
 

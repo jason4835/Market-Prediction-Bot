@@ -143,6 +143,9 @@
             let msg = "OK · " + originalLabel.trim();
             if (typeof data.closed_trades === "number" || typeof data.expired_signals === "number") {
               msg = `OK · closed ${data.closed_trades || 0} duplicate trade(s), expired ${data.expired_signals || 0} signal(s)`;
+            } else if (typeof data.fixed === "number" && typeof data.delta_realized === "number") {
+              const sign = data.delta_realized >= 0 ? "+" : "";
+              msg = `OK · fixed ${data.fixed} of ${data.total} closed trade(s); realized P/L delta ${sign}$${data.delta_realized.toFixed(2)}`;
             }
             flash(msg);
             refreshAfter(btn.dataset.action);

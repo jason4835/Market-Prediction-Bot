@@ -26,6 +26,7 @@
     <span class="label">Cleanup</span>
     <div class="row">
       <button class="btn" data-action="/api/close-duplicates" data-confirm="Close duplicate open positions (keep oldest per market) and expire duplicate watchlist signals?" title="One-shot cleanup of stacked positions/signals from before the per-market guards existed">Close & dedupe duplicates</button>
+      <button class="btn" data-action="/api/recompute-realized-pnl" data-confirm="Recompute realized P/L on every closed trade using the corrected NO-side formula? Old NO trades from before the May 17 fix have wrong values frozen on disk." title="Backfill realized P/L on historical closed trades">Recompute realized P/L</button>
     </div>
   </div>
 </div>
