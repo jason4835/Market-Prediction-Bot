@@ -806,6 +806,8 @@ def get_settings_route(db: Session = Depends(get_session)):
         "allow_scale_in": row.allow_scale_in,
         "scale_in_min_edge_improvement": row.scale_in_min_edge_improvement,
         "max_positions_per_market": row.max_positions_per_market,
+        "min_yes_price": row.min_yes_price,
+        "max_yes_price": row.max_yes_price,
         "bot_paused": row.bot_paused,
     }
 
@@ -837,6 +839,8 @@ def post_settings(payload: dict = Body(...), db: Session = Depends(get_session))
         "allow_scale_in": bool,
         "scale_in_min_edge_improvement": float,
         "max_positions_per_market": int,
+        "min_yes_price": float,
+        "max_yes_price": float,
         "bot_paused": bool,
     }
     for key, caster in editable.items():

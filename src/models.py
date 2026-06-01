@@ -189,6 +189,14 @@ class BotSettings(Base):
     scale_in_min_edge_improvement: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
     max_positions_per_market: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
 
+    # v1.6.1 — block extreme-price markets to avoid the "dead market" trap:
+    # a finished event still showing as active on Polymarket sits at
+    # yes_price near 0 or 1 while waiting for resolution. Claude reads the
+    # news, sees the outcome, predicts 0.95, edge looks massive, bot
+    # gleefully buys 480k contracts at 0.001¢. These bounds skip both tails.
+    min_yes_price: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
+    max_yes_price: Mapped[float] = mapped_column(Float, default=0.95, nullable=False)
+
 
 class WatchlistSignal(Base):
     __tablename__ = "watchlist_signals"

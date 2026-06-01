@@ -74,6 +74,9 @@ _PENDING_COLUMNS: list[tuple[str, str, str]] = [
     ("settings", "allow_scale_in", "BOOLEAN NOT NULL DEFAULT TRUE"),
     ("settings", "scale_in_min_edge_improvement", "DOUBLE PRECISION NOT NULL DEFAULT 0.05"),
     ("settings", "max_positions_per_market", "INTEGER NOT NULL DEFAULT 3"),
+    # v1.6.1 extreme-price filter
+    ("settings", "min_yes_price", "DOUBLE PRECISION NOT NULL DEFAULT 0.05"),
+    ("settings", "max_yes_price", "DOUBLE PRECISION NOT NULL DEFAULT 0.95"),
 ]
 
 
