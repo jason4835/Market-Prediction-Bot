@@ -4,33 +4,108 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}Prediction Bot{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/app.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body class="dark">
-  {% if user %}
-  <nav class="topnav">
-    <div class="brand">PMBot</div>
-    <a href="/" class="{{ 'active' if active == 'overview' }}">Overview</a>
-    <a href="/markets" class="{{ 'active' if active == 'markets' }}">Markets</a>
-    <a href="/positions" class="{{ 'active' if active == 'positions' }}">Positions</a>
-    <a href="/predictions" class="{{ 'active' if active == 'predictions' }}">Predictions</a>
-    <a href="/research" class="{{ 'active' if active == 'research' }}">Research</a>
-    <a href="/watchlist" class="{{ 'active' if active == 'watchlist' }}">Watchlist</a>
-    <a href="/metrics" class="{{ 'active' if active == 'metrics' }}">Metrics</a>
-    <a href="/settings" class="{{ 'active' if active == 'settings' }}">Settings</a>
-    <span class="spacer"></span>
-    <span id="live-pill" class="live-pill">Connecting…</span>
-    <span class="user-email">{{ user.email }}</span>
-    <a href="/logout" class="muted">Logout</a>
-  </nav>
-  {% endif %}
+{% if user %}
+  <div class="app">
+    <input type="checkbox" id="nav-toggle" class="nav-toggle-input" hidden />
+    <label for="nav-toggle" class="nav-scrim"></label>
 
-  <div id="conn-banner" class="conn-banner" hidden>Connection lost — retrying…</div>
-  <main class="container">
-    <div id="flash-stack"></div>
-    {% block content %}{% endblock %}
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-mark">◆</span>
+        <span class="brand-text">PMBot</span>
+        <span class="brand-tag">paper</span>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-group">
+          <div class="nav-group-label">Monitor</div>
+          <a href="/" class="nav-item {{ 'active' if active == 'overview' }}">
+            <svg viewBox="0 0 24 24" class="ic"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+            <span>Overview</span>
+          </a>
+          <a href="/markets" class="nav-item {{ 'active' if active == 'markets' }}">
+            <svg viewBox="0 0 24 24" class="ic"><path d="M3 17l5-5 4 4 8-9"/><path d="M21 7v5h-5"/></svg>
+            <span>Markets</span>
+          </a>
+          <a href="/positions" class="nav-item {{ 'active' if active == 'positions' }}">
+            <svg viewBox="0 0 24 24" class="ic"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+            <span>Positions</span>
+          </a>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">Signals</div>
+          <a href="/predictions" class="nav-item {{ 'active' if active == 'predictions' }}">
+            <svg viewBox="0 0 24 24" class="ic"><path d="M12 3a5 5 0 0 0-5 5c0 1.5.6 2.6 1.5 3.6.7.8 1 1.4 1 2.4v1h5v-1c0-1 .3-1.6 1-2.4C17.4 10.6 18 9.5 18 8a5 5 0 0 0-5-5z"/><path d="M9.5 19h5M10 21h4"/></svg>
+            <span>Predictions</span>
+          </a>
+          <a href="/watchlist" class="nav-item {{ 'active' if active == 'watchlist' }}">
+            <svg viewBox="0 0 24 24" class="ic"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>Watchlist</span>
+          </a>
+          <a href="/research" class="nav-item {{ 'active' if active == 'research' }}">
+            <svg viewBox="0 0 24 24" class="ic"><path d="M4 4h11l5 5v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 4v5h5M8 13h6M8 17h4"/></svg>
+            <span>Research</span>
+          </a>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">Analyze</div>
+          <a href="/metrics" class="nav-item {{ 'active' if active == 'metrics' }}">
+            <svg viewBox="0 0 24 24" class="ic"><path d="M3 3v18h18"/><path d="M7 14l3-4 3 3 5-7"/></svg>
+            <span>Metrics</span>
+          </a>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">System</div>
+          <a href="/settings" class="nav-item {{ 'active' if active == 'settings' }}">
+            <svg viewBox="0 0 24 24" class="ic"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            <span>Settings</span>
+          </a>
+        </div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="user-chip">
+          <div class="user-avatar">{{ user.email[0]|upper }}</div>
+          <div class="user-meta">
+            <div class="user-email" title="{{ user.email }}">{{ user.email }}</div>
+            <a href="/logout" class="user-logout">Sign out</a>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <label for="nav-toggle" class="nav-burger" aria-label="Toggle navigation">
+          <svg viewBox="0 0 24 24" class="ic"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </label>
+        <span class="topbar-spacer"></span>
+        <span id="live-pill" class="live-pill">Connecting…</span>
+      </header>
+
+      <div id="conn-banner" class="conn-banner" hidden>Connection lost — retrying…</div>
+
+      <main class="container">
+        <div id="flash-stack"></div>
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+{% else %}
+  <main class="auth-shell">
+    {{ self.content() }}
   </main>
+{% endif %}
 
   <script src="/static/app.js"></script>
   {% block scripts %}{% endblock %}
