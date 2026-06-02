@@ -36,6 +36,12 @@ from src.paper_trading.performance_metrics import (
 from src.risk.validate_risk import STOP_FILE
 from src.models import (
     BacktestResult,
+    CryptoAccount,
+    CryptoBacktestResult,
+    CryptoCarryPosition,
+    CryptoEquitySnapshot,
+    CryptoFundingSnapshot,
+    CryptoTrade,
     StockAccount,
     StockEquitySnapshot,
     StockPosition,
@@ -44,6 +50,8 @@ from src.models import (
 )
 from src.scheduler import (
     status as scheduler_status,
+    trigger_crypto_backtest,
+    trigger_crypto_harvest,
     trigger_cycle,
     trigger_prediction,
     trigger_quant_backtest,
@@ -679,6 +687,86 @@ def api_divergences(limit: int = 100, db: Session = Depends(get_session)):
     ]
 
 
+# ---------- crypto funding carry ----------
+
+
+@router.get("/crypto/account")
+def api_crypto_account(db: Session = Depends(get_session)):
+    a = db.scalar(select(CryptoAccount).limit(1))
+    if a is None:
+        return {}
+    return {
+        "starting_balance": a.starting_balance, "cash": a.cash, "equity": a.equity,
+        "realized_pnl": a.realized_pnl, "fees_paid": a.fees_paid,
+        "peak_equity": a.peak_equity, "max_drawdown": a.max_drawdown,
+        "total_return": (a.equity / a.starting_balance - 1.0) if a.starting_balance else 0.0,
+        "paper_start_date": a.paper_start_date.isoformat() if a.paper_start_date else None,
+        "last_rebalance_at": a.last_rebalance_at.isoformat() if a.last_rebalance_at else None,
+        "last_run_at": a.last_run_at.isoformat() if a.last_run_at else None,
+    }
+
+
+@router.get("/crypto/funding")
+def api_crypto_funding(db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(CryptoFundingSnapshot).order_by(desc(CryptoFundingSnapshot.funding_apr))).all())
+    return [{
+        "coin": r.coin, "inst_id": r.inst_id, "funding_rate": r.funding_rate,
+        "funding_apr": r.funding_apr, "mark_price": r.mark_price,
+        "next_funding_time": r.next_funding_time, "selected": r.selected,
+    } for r in rows]
+
+
+@router.get("/crypto/positions")
+def api_crypto_positions(db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(CryptoCarryPosition).where(CryptoCarryPosition.status == "OPEN").order_by(desc(CryptoCarryPosition.notional))).all())
+    return [{
+        "coin": p.coin, "notional": p.notional, "entry_funding_apr": p.entry_funding_apr,
+        "current_funding_apr": p.current_funding_apr, "accrued_funding": p.accrued_funding,
+        "fees": p.fees, "opened_at": p.opened_at.isoformat() if p.opened_at else None,
+    } for p in rows]
+
+
+@router.get("/crypto/equity")
+def api_crypto_equity(limit: int = 500, db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(CryptoEquitySnapshot).order_by(CryptoEquitySnapshot.taken_at).limit(limit)).all())
+    return [{"t": s.taken_at.isoformat() if s.taken_at else "", "equity": s.equity} for s in rows]
+
+
+@router.get("/crypto/trades")
+def api_crypto_trades(limit: int = 100, db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(CryptoTrade).order_by(desc(CryptoTrade.created_at)).limit(limit)).all())
+    return [{
+        "coin": t.coin, "action": t.action, "notional": t.notional,
+        "funding_apr": t.funding_apr, "fee": t.fee,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+    } for t in rows]
+
+
+@router.get("/crypto/backtest")
+def api_crypto_backtest(db: Session = Depends(get_session)):
+    b = db.scalar(select(CryptoBacktestResult).order_by(desc(CryptoBacktestResult.created_at)).limit(1))
+    if b is None:
+        return {}
+    return {
+        "created_at": b.created_at.isoformat() if b.created_at else None,
+        "n_periods": b.n_periods, "apr": b.apr, "vol": b.vol, "sharpe": b.sharpe,
+        "max_drawdown": b.max_drawdown, "pct_periods_positive": b.pct_periods_positive,
+        "curve": json.loads(b.curve_json or "[]"),
+    }
+
+
+@router.post("/crypto/harvest")
+def api_crypto_harvest():
+    trigger_crypto_harvest()
+    return {"queued": True, "job": "crypto-harvest"}
+
+
+@router.post("/crypto/backtest")
+def api_crypto_run_backtest():
+    trigger_crypto_backtest()
+    return {"queued": True, "job": "crypto-backtest"}
+
+
 # ---------- quant equities ----------
 
 
@@ -944,6 +1032,12 @@ def get_settings_route(db: Session = Depends(get_session)):
         "quant_vol_cap": row.quant_vol_cap,
         "quant_top_n": row.quant_top_n,
         "quant_cost_bps": row.quant_cost_bps,
+        "crypto_enabled": row.crypto_enabled,
+        "crypto_top_n": row.crypto_top_n,
+        "crypto_hurdle_apr": row.crypto_hurdle_apr,
+        "crypto_per_position_pct": row.crypto_per_position_pct,
+        "crypto_fee_bps": row.crypto_fee_bps,
+        "crypto_universe": row.crypto_universe,
         "bot_paused": row.bot_paused,
     }
 
@@ -991,6 +1085,12 @@ def post_settings(payload: dict = Body(...), db: Session = Depends(get_session))
         "quant_vol_cap": float,
         "quant_top_n": int,
         "quant_cost_bps": float,
+        "crypto_enabled": bool,
+        "crypto_top_n": int,
+        "crypto_hurdle_apr": float,
+        "crypto_per_position_pct": float,
+        "crypto_fee_bps": float,
+        "crypto_universe": str,
         "bot_paused": bool,
     }
     for key, caster in editable.items():

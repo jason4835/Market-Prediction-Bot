@@ -57,6 +57,11 @@ def quant(request: Request, user: User = Depends(require_user_html)):
     return templates.TemplateResponse(request, "quant.html", _ctx(user, active="quant"))
 
 
+@router.get("/crypto", response_class=HTMLResponse)
+def crypto(request: Request, user: User = Depends(require_user_html)):
+    return templates.TemplateResponse(request, "crypto.html", _ctx(user, active="crypto"))
+
+
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, user: User = Depends(require_user_html)):
     return templates.TemplateResponse(request, "settings.html", _ctx(user, active="settings"))

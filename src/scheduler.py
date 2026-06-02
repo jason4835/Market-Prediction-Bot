@@ -93,6 +93,17 @@ def start_scheduler() -> None:
         coalesce=True,
         next_run_time=local_now(),
     )
+    # v4: crypto funding-carry harvest every 4h (accrual stays current; rebalance
+    # is weekly inside the step). Keyless OKX public data.
+    scheduler.add_job(
+        run_crypto_harvest,
+        trigger=IntervalTrigger(hours=4),
+        id="crypto_harvest",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        next_run_time=local_now(),
+    )
     scheduler.start()
     log.info("Scheduler started; full cycle every %d min, quick refresh every 2 min, analytics every 5 min", minutes)
 
@@ -470,6 +481,17 @@ def run_quant_daily() -> None:
         log.exception("Quant daily step failed: %s", exc)
 
 
+def run_crypto_harvest() -> None:
+    """Crypto funding-carry step: refresh funding board, accrue funding on open
+    positions, rebalance weekly. Runs every few hours so accrual stays current."""
+    try:
+        from src.crypto.engine import run_crypto_harvest_step
+        result = run_crypto_harvest_step()
+        log.info("Crypto harvest step: %s", result)
+    except Exception as exc:
+        log.exception("Crypto harvest step failed: %s", exc)
+
+
 def run_quick_refresh() -> None:
     """Fast loop: re-scan, settle resolved/expired markets, mark to market.
 
@@ -577,3 +599,25 @@ def trigger_quant_backtest() -> None:
         except Exception as exc:
             log.exception("Quant backtest failed: %s", exc)
     trigger(_job, "quant-backtest")
+
+
+def trigger_crypto_harvest() -> None:
+    def _job():
+        try:
+            from src.crypto.engine import run_crypto_harvest_step
+            run_crypto_harvest_step(force_rebalance=True)
+        except Exception as exc:
+            log.exception("Crypto harvest failed: %s", exc)
+    trigger(_job, "crypto-harvest")
+
+
+def trigger_crypto_backtest() -> None:
+    def _job():
+        try:
+            from src.database import session_scope
+            from src.crypto.engine import run_backtest_and_store
+            with session_scope() as db:
+                run_backtest_and_store(db)
+        except Exception as exc:
+            log.exception("Crypto backtest failed: %s", exc)
+    trigger(_job, "crypto-backtest")

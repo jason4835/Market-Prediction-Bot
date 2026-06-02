@@ -207,6 +207,15 @@ class BotSettings(Base):
     quant_vol_target: Mapped[float] = mapped_column(Float, default=0.16, nullable=False)
     quant_vol_cap: Mapped[float] = mapped_column(Float, default=2.0, nullable=False)
 
+    # v4 — crypto funding-rate carry
+    crypto_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    crypto_starting_balance: Mapped[float] = mapped_column(Float, default=10_000.0, nullable=False)
+    crypto_top_n: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    crypto_hurdle_apr: Mapped[float] = mapped_column(Float, default=0.06, nullable=False)
+    crypto_per_position_pct: Mapped[float] = mapped_column(Float, default=0.25, nullable=False)
+    crypto_fee_bps: Mapped[float] = mapped_column(Float, default=3.0, nullable=False)
+    crypto_universe: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
     # v1.6.1 — block extreme-price markets to avoid the "dead market" trap:
     # a finished event still showing as active on Polymarket sits at
     # yes_price near 0 or 1 while waiting for resolution. Claude reads the
@@ -486,5 +495,100 @@ class BacktestResult(Base):
     bench_cagr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     bench_sharpe: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     bench_max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    curve_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
+
+
+# ============================================================================
+# Crypto funding-rate carry — delta-neutral harvest (paper)
+# ============================================================================
+
+
+class CryptoAccount(Base):
+    __tablename__ = "crypto_account"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    starting_balance: Mapped[float] = mapped_column(Float, nullable=False)
+    cash: Mapped[float] = mapped_column(Float, nullable=False)
+    equity: Mapped[float] = mapped_column(Float, nullable=False)
+    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    fees_paid: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    peak_equity: Mapped[float] = mapped_column(Float, nullable=False)
+    max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    paper_start_date: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_rebalance_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_updated: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class CryptoCarryPosition(Base):
+    __tablename__ = "crypto_positions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    coin: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    inst_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    notional: Mapped[float] = mapped_column(Float, nullable=False)
+    entry_funding_apr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    current_funding_apr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    accrued_funding: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    fees: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    status: Mapped[str] = mapped_column(String(8), default="OPEN", nullable=False, index=True)
+    opened_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+    last_accrual_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class CryptoFundingSnapshot(Base):
+    """Latest funding board — one row per coin, refreshed each run."""
+
+    __tablename__ = "crypto_funding_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    coin: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    inst_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    funding_rate: Mapped[float] = mapped_column(Float, nullable=False)  # per 8h
+    funding_apr: Mapped[float] = mapped_column(Float, nullable=False)
+    mark_price: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    next_funding_time: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    selected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class CryptoEquitySnapshot(Base):
+    __tablename__ = "crypto_equity_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    equity: Mapped[float] = mapped_column(Float, nullable=False)
+    cash: Mapped[float] = mapped_column(Float, nullable=False)
+    n_positions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
+
+
+class CryptoTrade(Base):
+    __tablename__ = "crypto_trades"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    coin: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(8), nullable=False)  # OPEN / CLOSE
+    notional: Mapped[float] = mapped_column(Float, nullable=False)
+    funding_apr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    fee: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
+
+
+class CryptoBacktestResult(Base):
+    __tablename__ = "crypto_backtest_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    config_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    n_periods: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    apr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    vol: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    sharpe: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    pct_periods_positive: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    start_ts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    end_ts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     curve_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)

@@ -682,6 +682,81 @@
     ).join("");
   };
 
+  // -------- crypto funding carry --------
+  PMBot.renderCryptoAccount = function (d) {
+    if (!d || d.equity === undefined) return;
+    const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    const setp = (id, v, fn) => { const e = document.getElementById(id); if (!e) return; e.textContent = fn(v); e.classList.remove("pos","neg"); if (typeof v==="number" && v) e.classList.add(v>0?"pos":"neg"); };
+    set("c-equity", "$" + fmt(d.equity));
+    setp("c-return", d.total_return, (v) => fmtPct(v));
+    setp("c-funding", d.realized_pnl, (v) => "$" + fmt(v, 2));
+    set("c-fees", "$" + fmt(d.fees_paid, 2));
+    set("c-rebal", d.last_rebalance_at ? fmtDate(d.last_rebalance_at) : "not yet");
+  };
+
+  PMBot.renderCryptoBacktest = function (d) {
+    if (!d || d.apr === undefined) return;
+    const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    set("cb-apr", fmtPct(d.apr));
+    set("cb-sharpe", fmt(d.sharpe, 2));
+    set("cb-vol", fmtPct(d.vol));
+    set("cb-dd", fmtPct(d.max_drawdown));
+    set("cb-pos", fmtPct(d.pct_periods_positive));
+    const curve = d.curve || [];
+    if (curve.length) {
+      const labels = curve.map((p) => { try { return new Date(p.t).toLocaleDateString(); } catch(_) { return ""; } });
+      lineChart("crypto-bt-chart", labels, [{ label: "Carry equity", data: curve.map((p) => p.eq), color: "#34d399" }], { pct: true });
+    }
+  };
+
+  PMBot.renderCryptoFunding = function (rows) {
+    const tbody = document.getElementById("tbl-crypto-funding");
+    if (!tbody) return;
+    if (!rows.length) { tbody.innerHTML = emptyRow(5, "No funding data yet — runs every 4h."); return; }
+    tbody.innerHTML = rows.map((r) =>
+      `<tr><td><span class="badge ${r.selected ? 'green' : ''}">${escapeHtml(r.coin)}</span></td>
+       <td class="num ${pnlClass(r.funding_rate)}">${fmt(r.funding_rate * 100, 4)}%</td>
+       <td class="num ${pnlClass(r.funding_apr)}"><strong>${fmtPct(r.funding_apr)}</strong></td>
+       <td class="num">${r.mark_price ? fmt(r.mark_price, 2) : '—'}</td>
+       <td>${r.selected ? '<span class="badge green">yes</span>' : '<span class="badge muted">—</span>'}</td></tr>`
+    ).join("");
+  };
+
+  PMBot.renderCryptoEquity = function (arr) {
+    if (!arr || !arr.length) return;
+    lineChart("crypto-eq-chart", arr.map((s) => fmtDate(s.t)), [{ label: "Paper equity", data: arr.map((s) => s.equity), color: "#34d399" }]);
+  };
+
+  PMBot.renderCryptoPositions = function (rows) {
+    const tbody = document.getElementById("tbl-crypto-positions");
+    if (!tbody) return;
+    const np = document.getElementById("c-npos"); if (np) np.textContent = rows.length;
+    if (!rows.length) { tbody.innerHTML = emptyRow(7, "No open positions — opens when a coin's funding clears the hurdle."); return; }
+    tbody.innerHTML = rows.map((p) =>
+      `<tr><td><span class="badge">${escapeHtml(p.coin)}</span></td>
+       <td class="num">$${fmt(p.notional, 0)}</td>
+       <td class="num">${fmtPct(p.entry_funding_apr)}</td>
+       <td class="num ${pnlClass(p.current_funding_apr)}">${fmtPct(p.current_funding_apr)}</td>
+       <td class="num pos">$${fmt(p.accrued_funding, 2)}</td>
+       <td class="num">$${fmt(p.fees, 2)}</td>
+       <td>${fmtDate(p.opened_at)}</td></tr>`
+    ).join("");
+  };
+
+  PMBot.renderCryptoTrades = function (rows) {
+    const tbody = document.getElementById("tbl-crypto-trades");
+    if (!tbody) return;
+    if (!rows.length) { tbody.innerHTML = emptyRow(6, "No trades yet."); return; }
+    tbody.innerHTML = rows.map((t) =>
+      `<tr><td>${fmtDate(t.created_at)}</td>
+       <td><span class="badge">${escapeHtml(t.coin)}</span></td>
+       <td><span class="badge ${t.action === 'OPEN' ? 'green' : 'muted'}">${t.action}</span></td>
+       <td class="num">$${fmt(t.notional, 0)}</td>
+       <td class="num">${fmtPct(t.funding_apr)}</td>
+       <td class="num">$${fmt(t.fee, 2)}</td></tr>`
+    ).join("");
+  };
+
   PMBot.renderDivergences = function (rows) {
     const tbody = document.getElementById("tbl-divergences");
     if (!tbody) return;

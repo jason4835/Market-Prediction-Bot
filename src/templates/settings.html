@@ -129,6 +129,30 @@
   </fieldset>
 
   <fieldset>
+    <legend>Crypto funding carry</legend>
+    <label>Top N coins
+      <input type="number" min="1" max="10" name="crypto_top_n" />
+      <small class="hint">Max simultaneous carry positions. 5 default.</small>
+    </label>
+    <label>Funding hurdle (APR)
+      <input type="number" step="0.01" min="0" name="crypto_hurdle_apr" />
+      <small class="hint">Only ENTER a coin if its funding APR clears this. 0.06 = 6%. Higher = more selective, less churn.</small>
+    </label>
+    <label>Per-position cap
+      <input type="number" step="0.01" min="0.05" max="1" name="crypto_per_position_pct" />
+      <small class="hint">Max notional per coin as fraction of equity. 0.25 default.</small>
+    </label>
+    <label>Fee (bps/leg)
+      <input type="number" step="0.5" min="0" name="crypto_fee_bps" />
+      <small class="hint">Per-leg fee assumption. 3 = maker/limit. Turnover is the killer — keep low.</small>
+    </label>
+    <label>Universe
+      <input type="text" name="crypto_universe" placeholder="BTC,ETH,SOL,XRP,DOGE,…" />
+      <small class="hint">Comma-separated coins (blank = default 10). OKX USDT perps.</small>
+    </label>
+  </fieldset>
+
+  <fieldset>
     <legend>Strategy v2 — calibration shrinkage &amp; sizing</legend>
     <label>Base Kelly fraction
       <input type="number" step="0.01" min="0" max="1" name="base_kelly_fraction" />

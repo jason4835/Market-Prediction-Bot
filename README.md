@@ -308,6 +308,59 @@ real capital is risked.
 
 This is paper trading only. No live broker integration exists in this codebase.
 
+## v4 — Crypto funding-rate carry (third engine)
+
+A third, independent paper engine that harvests perpetual-futures funding — a
+genuinely *mechanical* edge (no forecasting), and crucially one that's **nearly
+uncorrelated** to both crypto price and to stocks. That uncorrelated quality is
+the point: it lifts the *blended* portfolio's Sharpe even when its standalone
+return is modest.
+
+### The trade
+
+Each position is **delta-neutral**: long spot + short perpetual of equal
+notional. The two legs' price P&L cancels, so the only return is the funding
+payment. Funding is usually positive (crypto has structural long-leverage
+demand), and a short-perp book collects it. We harvest cross-sectionally —
+rotate into the highest-funding coins above a hurdle, skip negative ones.
+
+### What the real data taught us (and is baked into the defaults)
+
+Validated on live OKX funding history. The first naive backtest **lost money
+despite 68% of periods being positive** — because rebalancing every 8h at taker
+fees, turnover costs were ~20× the thin carry. That's the central lesson of
+carry trading: **turnover is the killer.** With realistic execution — weekly
+rebalance, maker fees (~2–3 bps), and hysteresis (hold a coin until its funding
+really fades) — it flips to a **positive, high-Sharpe** stream:
+
+| Execution | Net APR | Sharpe |
+|---|---|---|
+| 8h rebalance, 10bps (naive) | −29% | −22 |
+| daily, 3bps | −2.4% | −5 |
+| **weekly, 2bps, hysteresis** | **+0.9%** | **+3.3** |
+
+**Honest read:** right now (a calm funding regime) the net edge is *thin* —
+low-single-digit APR. But it's high-Sharpe, near-zero-correlation, and it
+**auto-ramps when funding spikes** (ETH funding hit ~11% APR the week this was
+built; 2021 euphoria saw 20–50%+). It's a diversifier with built-in optionality,
+not a standalone jackpot.
+
+### How it runs
+
+- Keyless data from **OKX** public endpoints (works from US-hosted servers,
+  unlike Binance which is geo-blocked).
+- A scheduler job every 4h refreshes the funding board and accrues funding on
+  open positions; the open/close **rebalance is weekly** (hold-and-harvest).
+- The **/crypto** page shows the live funding board (annualized, highest first),
+  the paper account, equity curve, open carry positions with accrued funding,
+  the backtest summary, and trades.
+- Buttons: "Harvest now" (force) and "Run backtest". Tunables in `BotSettings`
+  (`crypto_hurdle_apr`, `crypto_top_n`, `crypto_fee_bps`, `crypto_universe`, …).
+- API: `GET /api/crypto/{account,funding,positions,equity,trades,backtest}`,
+  `POST /api/crypto/{harvest,backtest}`.
+
+Paper trading only — no exchange keys, no real orders.
+
 ## Roadmap (out of scope for MVP)
 
 - Real order execution against Kalshi / Polymarket

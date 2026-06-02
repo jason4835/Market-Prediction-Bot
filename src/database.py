@@ -97,6 +97,14 @@ _PENDING_COLUMNS: list[tuple[str, str, str]] = [
     ("settings", "quant_bond", "VARCHAR(16) NOT NULL DEFAULT 'IEF'"),
     ("settings", "quant_vol_target", "DOUBLE PRECISION NOT NULL DEFAULT 0.16"),
     ("settings", "quant_vol_cap", "DOUBLE PRECISION NOT NULL DEFAULT 2.0"),
+    # v4 crypto carry
+    ("settings", "crypto_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("settings", "crypto_starting_balance", "DOUBLE PRECISION NOT NULL DEFAULT 10000.0"),
+    ("settings", "crypto_top_n", "INTEGER NOT NULL DEFAULT 5"),
+    ("settings", "crypto_hurdle_apr", "DOUBLE PRECISION NOT NULL DEFAULT 0.06"),
+    ("settings", "crypto_per_position_pct", "DOUBLE PRECISION NOT NULL DEFAULT 0.25"),
+    ("settings", "crypto_fee_bps", "DOUBLE PRECISION NOT NULL DEFAULT 3.0"),
+    ("settings", "crypto_universe", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -144,7 +152,7 @@ def init_db() -> None:
             )
 
         # Seed stock (quant equities) paper account
-        from src.models import StockAccount
+        from src.models import CryptoAccount, StockAccount
 
         if db.scalar(select(StockAccount).limit(1)) is None:
             bal = settings.STARTING_BALANCE
@@ -156,6 +164,11 @@ def init_db() -> None:
                     peak_equity=bal,
                 )
             )
+
+        # Seed crypto carry paper account
+        if db.scalar(select(CryptoAccount).limit(1)) is None:
+            bal = settings.STARTING_BALANCE
+            db.add(CryptoAccount(starting_balance=bal, cash=bal, equity=bal, peak_equity=bal))
 
         # Seed bot settings row
         if db.scalar(select(BotSettings).limit(1)) is None:
