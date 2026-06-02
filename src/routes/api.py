@@ -34,10 +34,20 @@ from src.paper_trading.performance_metrics import (
     win_rate,
 )
 from src.risk.validate_risk import STOP_FILE
+from src.models import (
+    BacktestResult,
+    StockAccount,
+    StockEquitySnapshot,
+    StockPosition,
+    StockSignal,
+    StockTrade,
+)
 from src.scheduler import (
     status as scheduler_status,
     trigger_cycle,
     trigger_prediction,
+    trigger_quant_backtest,
+    trigger_quant_rebalance,
     trigger_research,
     trigger_scan,
 )
@@ -667,6 +677,91 @@ def api_divergences(limit: int = 100, db: Session = Depends(get_session)):
         }
         for d in rows
     ]
+
+
+# ---------- quant equities ----------
+
+
+@router.get("/quant/account")
+def api_quant_account(db: Session = Depends(get_session)):
+    a = db.scalar(select(StockAccount).limit(1))
+    if a is None:
+        return {}
+    ret_pct = (a.equity / a.starting_balance - 1.0) if a.starting_balance else 0.0
+    return {
+        "starting_balance": a.starting_balance, "cash": a.cash, "equity": a.equity,
+        "invested": a.invested, "realized_pnl": a.realized_pnl, "unrealized_pnl": a.unrealized_pnl,
+        "peak_equity": a.peak_equity, "max_drawdown": a.max_drawdown, "total_return": ret_pct,
+        "paper_start_date": a.paper_start_date.isoformat() if a.paper_start_date else None,
+        "last_rebalance_at": a.last_rebalance_at.isoformat() if a.last_rebalance_at else None,
+        "last_updated": a.last_updated.isoformat() if a.last_updated else None,
+    }
+
+
+@router.get("/quant/positions")
+def api_quant_positions(db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(StockPosition).order_by(desc(StockPosition.market_value))).all())
+    return [{
+        "ticker": p.ticker, "shares": p.shares, "avg_price": p.avg_price, "current_price": p.current_price,
+        "target_weight": p.target_weight, "market_value": p.market_value, "unrealized_pnl": p.unrealized_pnl,
+        "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+    } for p in rows]
+
+
+@router.get("/quant/signals")
+def api_quant_signals(db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(StockSignal).order_by(desc(StockSignal.momentum_score))).all())
+    return [{
+        "ticker": s.ticker, "momentum_score": s.momentum_score, "vol_annual": s.vol_annual,
+        "above_sma": s.above_sma, "abs_momentum": s.abs_momentum, "eligible": s.eligible,
+        "selected": s.selected, "weight": s.weight,
+        "rebalance_at": s.rebalance_at.isoformat() if s.rebalance_at else None,
+    } for s in rows]
+
+
+@router.get("/quant/equity")
+def api_quant_equity(limit: int = 500, db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(StockEquitySnapshot).order_by(StockEquitySnapshot.taken_at).limit(limit)).all())
+    return [{"t": s.taken_at.isoformat() if s.taken_at else "", "equity": s.equity, "drawdown": s.drawdown} for s in rows]
+
+
+@router.get("/quant/trades")
+def api_quant_trades(limit: int = 100, db: Session = Depends(get_session)):
+    rows = list(db.scalars(select(StockTrade).order_by(desc(StockTrade.created_at)).limit(limit)).all())
+    return [{
+        "ticker": t.ticker, "side": t.side, "shares": t.shares, "price": t.price,
+        "value": t.value, "cost": t.cost, "reason": t.reason,
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+    } for t in rows]
+
+
+@router.get("/quant/backtest")
+def api_quant_backtest(db: Session = Depends(get_session)):
+    b = db.scalar(select(BacktestResult).order_by(desc(BacktestResult.created_at)).limit(1))
+    if b is None:
+        return {}
+    return {
+        "created_at": b.created_at.isoformat() if b.created_at else None,
+        "config": json.loads(b.config_json or "{}"),
+        "n_days": b.n_days, "avg_turnover": b.avg_turnover,
+        "cagr": b.cagr, "vol": b.vol, "sharpe": b.sharpe, "sortino": b.sortino,
+        "max_drawdown": b.max_drawdown, "calmar": b.calmar,
+        "oos_cagr": b.oos_cagr, "oos_sharpe": b.oos_sharpe,
+        "bench_cagr": b.bench_cagr, "bench_sharpe": b.bench_sharpe, "bench_max_drawdown": b.bench_max_drawdown,
+        "curve": json.loads(b.curve_json or "[]"),
+    }
+
+
+@router.post("/quant/rebalance")
+def api_quant_rebalance():
+    trigger_quant_rebalance()
+    return {"queued": True, "job": "quant-rebalance"}
+
+
+@router.post("/quant/backtest")
+def api_quant_run_backtest():
+    trigger_quant_backtest()
+    return {"queued": True, "job": "quant-backtest"}
 
 
 # ---------- controls ----------

@@ -86,6 +86,12 @@ _PENDING_COLUMNS: list[tuple[str, str, str]] = [
     ("settings", "trust_sample_k", "DOUBLE PRECISION NOT NULL DEFAULT 20.0"),
     ("settings", "category_skip_min_resolved", "INTEGER NOT NULL DEFAULT 15"),
     ("settings", "divergence_min_gap", "DOUBLE PRECISION NOT NULL DEFAULT 0.05"),
+    # v3 quant equities
+    ("settings", "quant_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("settings", "quant_starting_balance", "DOUBLE PRECISION NOT NULL DEFAULT 10000.0"),
+    ("settings", "quant_top_n", "INTEGER NOT NULL DEFAULT 5"),
+    ("settings", "quant_cost_bps", "DOUBLE PRECISION NOT NULL DEFAULT 5.0"),
+    ("settings", "quant_universe", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -129,6 +135,20 @@ def init_db() -> None:
                     starting_balance=settings.STARTING_BALANCE,
                     current_balance=settings.STARTING_BALANCE,
                     peak_balance=settings.STARTING_BALANCE,
+                )
+            )
+
+        # Seed stock (quant equities) paper account
+        from src.models import StockAccount
+
+        if db.scalar(select(StockAccount).limit(1)) is None:
+            bal = settings.STARTING_BALANCE
+            db.add(
+                StockAccount(
+                    starting_balance=bal,
+                    cash=bal,
+                    equity=bal,
+                    peak_equity=bal,
                 )
             )
 

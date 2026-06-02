@@ -80,6 +80,19 @@ def start_scheduler() -> None:
         max_instances=1,
         coalesce=True,
     )
+    # v3: quant equities paper trader — once a day (marks book to market, takes
+    # an equity snapshot, rebalances on a fresh calendar month). Runs every 12h
+    # so it self-heals if a run is missed; snapshot/rebalance are idempotent
+    # within a day/month.
+    scheduler.add_job(
+        run_quant_daily,
+        trigger=IntervalTrigger(hours=12),
+        id="quant_daily",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        next_run_time=local_now(),
+    )
     scheduler.start()
     log.info("Scheduler started; full cycle every %d min, quick refresh every 2 min, analytics every 5 min", minutes)
 
@@ -447,6 +460,16 @@ def run_analytics_maintenance() -> None:
         log.exception("Analytics maintenance failed: %s", exc)
 
 
+def run_quant_daily() -> None:
+    """Daily equities paper-trade step (mark-to-market, snapshot, monthly rebalance)."""
+    try:
+        from src.quant.engine import run_quant_paper_step
+        result = run_quant_paper_step()
+        log.info("Quant daily step: %s", result)
+    except Exception as exc:
+        log.exception("Quant daily step failed: %s", exc)
+
+
 def run_quick_refresh() -> None:
     """Fast loop: re-scan, settle resolved/expired markets, mark to market.
 
@@ -532,3 +555,25 @@ def trigger_prediction() -> None:
 
 def trigger_cycle() -> None:
     trigger(run_full_cycle, "cycle")
+
+
+def trigger_quant_rebalance() -> None:
+    def _job():
+        try:
+            from src.quant.engine import run_quant_paper_step
+            run_quant_paper_step(force_rebalance=True)
+        except Exception as exc:
+            log.exception("Quant rebalance failed: %s", exc)
+    trigger(_job, "quant-rebalance")
+
+
+def trigger_quant_backtest() -> None:
+    def _job():
+        try:
+            from src.database import session_scope
+            from src.quant.engine import run_backtest_and_store
+            with session_scope() as db:
+                run_backtest_and_store(db)
+        except Exception as exc:
+            log.exception("Quant backtest failed: %s", exc)
+    trigger(_job, "quant-backtest")

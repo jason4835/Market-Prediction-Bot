@@ -558,6 +558,123 @@
     });
   }
 
+  // -------- quant equities --------
+  const _charts = {};
+  function lineChart(canvasId, labels, datasets, opts) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !window.Chart) return;
+    if (_charts[canvasId]) {
+      _charts[canvasId].data.labels = labels;
+      _charts[canvasId].data.datasets.forEach((ds, k) => { ds.data = datasets[k] ? datasets[k].data : []; });
+      _charts[canvasId].update("none");
+      return;
+    }
+    _charts[canvasId] = new Chart(canvas, {
+      type: "line",
+      data: { labels, datasets: datasets.map((d) => ({
+        label: d.label, data: d.data, borderColor: d.color, borderWidth: 2,
+        tension: 0.2, pointRadius: 0, pointHoverRadius: 4, fill: false,
+      })) },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: "index", intersect: false },
+        scales: {
+          x: { ticks: { color: "#5d6e8e", maxTicksLimit: 7, maxRotation: 0 }, grid: { color: "rgba(148,163,184,0.06)" } },
+          y: { ticks: { color: "#5d6e8e", callback: (v) => (opts && opts.pct ? (v).toFixed(2) + "x" : v) }, grid: { color: "rgba(148,163,184,0.06)" } },
+        },
+        plugins: { legend: { display: datasets.length > 1, labels: { color: "#9fb1d0", boxWidth: 12 } },
+          tooltip: { backgroundColor: "rgba(12,19,34,0.96)", borderColor: "rgba(34,211,238,0.5)", borderWidth: 1 } },
+      },
+    });
+  }
+
+  PMBot.renderQuantAccount = function (d) {
+    if (!d || d.equity === undefined) return;
+    const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    const setp = (id, v, fn) => { const e = document.getElementById(id); if (!e) return; e.textContent = fn(v); e.classList.remove("pos","neg"); if (typeof v==="number" && v) e.classList.add(v>0?"pos":"neg"); };
+    set("q-equity", "$" + fmt(d.equity));
+    setp("q-return", d.total_return, (v) => fmtPct(v));
+    set("q-cash", "$" + fmt(d.cash));
+    set("q-invested", "$" + fmt(d.invested));
+    setp("q-unreal", d.unrealized_pnl, (v) => "$" + fmt(v));
+    setp("q-real", d.realized_pnl, (v) => "$" + fmt(v));
+    set("q-dd", fmtPct(d.max_drawdown));
+    set("q-rebal", d.last_rebalance_at ? fmtDate(d.last_rebalance_at) : "not yet");
+  };
+
+  PMBot.renderQuantEquity = function (arr) {
+    if (!arr || !arr.length) return;
+    const labels = arr.map((s) => fmtDate(s.t));
+    lineChart("quant-eq-chart", labels, [{ label: "Paper equity", data: arr.map((s) => s.equity), color: "#22d3ee" }]);
+  };
+
+  PMBot.renderQuantBacktest = function (d) {
+    if (!d || d.cagr === undefined) return;
+    const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    set("bt-cagr", fmtPct(d.cagr));
+    set("bt-sharpe", fmt(d.sharpe, 2));
+    set("bt-dd", fmtPct(d.max_drawdown));
+    set("bt-calmar", fmt(d.calmar, 2));
+    set("bt-oos", fmtPct(d.oos_cagr));
+    set("bt-bench", `${fmtPct(d.bench_cagr)} / ${fmtPct(d.bench_max_drawdown)}`);
+    const curve = d.curve || [];
+    if (curve.length) {
+      const labels = curve.map((p) => { try { return new Date(p.t*1000).toLocaleDateString(); } catch(_) { return ""; } });
+      lineChart("bt-chart", labels, [
+        { label: "Strategy", data: curve.map((p) => p.eq), color: "#22d3ee" },
+        { label: "SPY buy & hold", data: curve.map((p) => p.bench), color: "#9fb1d0" },
+      ], { pct: true });
+    }
+  };
+
+  PMBot.renderQuantPositions = function (rows) {
+    const tbody = document.getElementById("tbl-quant-positions");
+    if (!tbody) return;
+    setCount("q-pos-count", rows.length);
+    if (!rows.length) { tbody.innerHTML = emptyRow(7, "No holdings yet — runs on the first rebalance."); return; }
+    tbody.innerHTML = rows.map((p) =>
+      `<tr><td><span class="badge">${escapeHtml(p.ticker)}</span></td>
+       <td class="num">${fmt(p.shares, 2)}</td>
+       <td class="num">${fmt(p.avg_price, 2)}</td>
+       <td class="num">${fmt(p.current_price, 2)}</td>
+       <td class="num">$${fmt(p.market_value, 0)}</td>
+       <td class="num">${fmtPct(p.target_weight)}</td>
+       <td class="num ${pnlClass(p.unrealized_pnl)}">${fmt(p.unrealized_pnl, 2)}</td></tr>`
+    ).join("");
+  };
+
+  PMBot.renderQuantSignals = function (rows) {
+    const tbody = document.getElementById("tbl-quant-signals");
+    if (!tbody) return;
+    if (!rows.length) { tbody.innerHTML = emptyRow(8, "No signals yet — runs on the first rebalance."); return; }
+    tbody.innerHTML = rows.map((s) =>
+      `<tr><td><span class="badge ${s.selected ? 'green' : ''}">${escapeHtml(s.ticker)}</span></td>
+       <td class="num ${pnlClass(s.momentum_score)}">${fmtPct(s.momentum_score)}</td>
+       <td class="num">${fmtPct(s.abs_momentum)}</td>
+       <td class="num">${fmtPct(s.vol_annual)}</td>
+       <td>${s.above_sma ? '<span class="badge green">yes</span>' : '<span class="badge muted">no</span>'}</td>
+       <td>${s.eligible ? '<span class="badge green">yes</span>' : '<span class="badge muted">no</span>'}</td>
+       <td>${s.selected ? '<span class="badge green">held</span>' : '<span class="badge muted">—</span>'}</td>
+       <td class="num">${s.weight > 0 ? fmtPct(s.weight) : '—'}</td></tr>`
+    ).join("");
+  };
+
+  PMBot.renderQuantTrades = function (rows) {
+    const tbody = document.getElementById("tbl-quant-trades");
+    if (!tbody) return;
+    if (!rows.length) { tbody.innerHTML = emptyRow(8, "No trades yet."); return; }
+    tbody.innerHTML = rows.map((t) =>
+      `<tr><td>${fmtDate(t.created_at)}</td>
+       <td><span class="badge">${escapeHtml(t.ticker)}</span></td>
+       <td><span class="badge ${t.side === 'BUY' ? 'green' : 'red'}">${t.side}</span></td>
+       <td class="num">${fmt(t.shares, 2)}</td>
+       <td class="num">${fmt(t.price, 2)}</td>
+       <td class="num">$${fmt(t.value, 0)}</td>
+       <td class="num">${fmt(t.cost, 2)}</td>
+       <td class="muted">${escapeHtml(t.reason)}</td></tr>`
+    ).join("");
+  };
+
   PMBot.renderDivergences = function (rows) {
     const tbody = document.getElementById("tbl-divergences");
     if (!tbody) return;

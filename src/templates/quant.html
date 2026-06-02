@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Quant · PMBot{% endblock %}
+{% block content %}
+<h1>Quant equities</h1>
+<p class="muted">
+  Trend-Filtered Cross-Sectional Momentum — a tactical multi-asset ETF rotation.
+  Holds the strongest-trending assets, steps to cash/Treasuries when trends break.
+  <strong>Paper trading only.</strong> Honest expectation: roughly SPY-like long-run
+  Sharpe with about half the drawdown — risk control, not guaranteed alpha.
+</p>
+
+<div class="controls">
+  <button class="btn primary" data-action="/api/quant/rebalance" data-confirm="Force a rebalance now (off the monthly schedule)?">Rebalance now</button>
+  <button class="btn" data-action="/api/quant/backtest">Run backtest</button>
+</div>
+
+<div class="card-section-label">Paper account</div>
+<div class="cards">
+  <div class="card"><div class="label">Equity</div><div class="value" id="q-equity">—</div></div>
+  <div class="card"><div class="label">Total return</div><div class="value" id="q-return">—</div></div>
+  <div class="card"><div class="label">Cash</div><div class="value" id="q-cash">—</div></div>
+  <div class="card"><div class="label">Invested</div><div class="value" id="q-invested">—</div></div>
+  <div class="card"><div class="label">Unrealized P/L</div><div class="value" id="q-unreal">—</div></div>
+  <div class="card"><div class="label">Realized P/L</div><div class="value" id="q-real">—</div></div>
+  <div class="card"><div class="label">Max drawdown</div><div class="value" id="q-dd">—</div></div>
+  <div class="card"><div class="label">Last rebalance</div><div class="value small" id="q-rebal">—</div></div>
+</div>
+
+<section>
+  <h2>Paper equity curve</h2>
+  <div class="chart-wrap"><canvas id="quant-eq-chart"></canvas></div>
+</section>
+
+<section>
+  <h2>Backtest <span class="muted" style="font-size:13px;">(strategy vs SPY buy &amp; hold, ~20y, real EOD data)</span></h2>
+  <div class="cards">
+    <div class="card"><div class="label">CAGR</div><div class="value" id="bt-cagr">—</div></div>
+    <div class="card"><div class="label">Sharpe</div><div class="value" id="bt-sharpe">—</div></div>
+    <div class="card"><div class="label">Max drawdown</div><div class="value" id="bt-dd">—</div></div>
+    <div class="card"><div class="label">Calmar</div><div class="value" id="bt-calmar">—</div></div>
+    <div class="card"><div class="label">OOS CAGR (2018+)</div><div class="value" id="bt-oos">—</div></div>
+    <div class="card"><div class="label">SPY CAGR / DD</div><div class="value small" id="bt-bench">—</div></div>
+  </div>
+  <div class="chart-wrap"><canvas id="bt-chart"></canvas></div>
+</section>
+
+<section>
+  <h2>Current holdings</h2>
+  <div class="table-caption"><span id="q-pos-count">—</span><span></span></div>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Ticker</th><th class="num">Shares</th><th class="num">Avg cost</th><th class="num">Price</th>
+      <th class="num">Mkt value</th><th class="num">Target wt</th><th class="num">Unrealized</th>
+    </tr></thead><tbody id="tbl-quant-positions"></tbody></table>
+  </div>
+</section>
+
+<section>
+  <h2>Latest signals <span class="muted" style="font-size:13px;">(momentum score, trend filter, selection)</span></h2>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>Ticker</th><th class="num">Momentum</th><th class="num">12m abs</th><th class="num">Ann vol</th>
+      <th>Above 200d</th><th>Eligible</th><th>Selected</th><th class="num">Weight</th>
+    </tr></thead><tbody id="tbl-quant-signals"></tbody></table>
+  </div>
+</section>
+
+<section>
+  <h2>Recent paper trades</h2>
+  <div class="table-wrap">
+    <table class="data"><thead><tr>
+      <th>When</th><th>Ticker</th><th>Side</th><th class="num">Shares</th><th class="num">Price</th>
+      <th class="num">Value</th><th class="num">Cost</th><th>Reason</th>
+    </tr></thead><tbody id="tbl-quant-trades"></tbody></table>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  PMBot.bindControls();
+  PMBot.pollEndpoint("/api/quant/account", PMBot.renderQuantAccount, 8000);
+  PMBot.pollEndpoint("/api/quant/equity", PMBot.renderQuantEquity, 15000);
+  PMBot.pollEndpoint("/api/quant/backtest", PMBot.renderQuantBacktest, 30000);
+  PMBot.pollEndpoint("/api/quant/positions", PMBot.renderQuantPositions, 8000);
+  PMBot.pollEndpoint("/api/quant/signals", PMBot.renderQuantSignals, 15000);
+  PMBot.pollEndpoint("/api/quant/trades", PMBot.renderQuantTrades, 15000);
+</script>
+{% endblock %}

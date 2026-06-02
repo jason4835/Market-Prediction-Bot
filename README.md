@@ -222,6 +222,58 @@ forecaster in proportion to demonstrated skill*.
 New API: `GET /api/divergences`. New settings under "Strategy v2 — calibration
 shrinkage & sizing". All new columns auto-migrate.
 
+## v3 — Quant equities (second half of the app)
+
+Prediction markets are reasonably efficient; an LLM reading public RSS has no
+durable informational edge there. So the app now has a **second, independent
+engine**: a real, backtested quant strategy that paper-trades liquid ETFs.
+
+### The strategy — Trend-Filtered Cross-Sectional Momentum (TFCSM)
+
+A tactical multi-asset rotation grounded in the most robust, out-of-sample-validated
+anomaly in finance (Jegadeesh–Titman; Moskowitz–Ooi–Pedersen; Asness–Moskowitz–Pedersen;
+Antonacci). Mechanics:
+
+- **Universe:** ~24 liquid sector/style/asset ETFs incl. bonds, gold, commodities,
+  and a T-bill cash floor (BIL). Configurable.
+- **Signal:** momentum score = mean total return over 63/126/252 trading days.
+- **Filter (crash protection):** hold an asset only if price > 200-day SMA AND
+  12-month return > 0. Otherwise capital rotates to cash/Treasuries.
+- **Selection/sizing:** top 5 by score, inverse-volatility weighted, monthly rebalance.
+- **Costs:** 5 bps per side on turnover.
+
+### Backtest (real Yahoo EOD data, 2007–2026)
+
+| | CAGR | Vol | Sharpe | Max DD | Calmar |
+|---|---|---|---|---|---|
+| **Strategy** | 7.9% | 12.8% | 0.66 | **−21.4%** | **0.37** |
+| SPY buy & hold | 11.1% | 19.6% | 0.63 | −55.2% | 0.20 |
+
+2008 GFC: strategy **+1.7%** while SPY **−51.9%**. Out-of-sample (2018+) in the
+recent bull market, SPY actually edged the strategy on Sharpe (0.82 vs 0.71).
+
+**Honest read:** the value here is *risk control* — similar long-run risk-adjusted
+return with roughly half the drawdown and strong crash protection — **not**
+guaranteed alpha. More-concentrated variants tested strictly worse, which is a
+healthy sign the default config isn't curve-fit. The month of paper trading is a
+faithful forward test (the live trader calls the exact same signal function the
+backtest uses): its job is to confirm the live path tracks the backtest before any
+real capital is risked.
+
+### How it runs
+
+- A daily scheduler job marks the book to market, snapshots equity, and rebalances
+  on a fresh calendar month. No keys needed — EOD data comes from Yahoo's public
+  chart endpoint.
+- The **/quant** dashboard shows the paper account, live equity curve, the backtest
+  summary + curve vs SPY, current holdings, the latest signal set, and trades.
+- Buttons: "Rebalance now" (force off-schedule) and "Run backtest".
+- New API: `GET /api/quant/{account,positions,signals,equity,trades,backtest}`,
+  `POST /api/quant/{rebalance,backtest}`. Tunables in `BotSettings`
+  (`quant_top_n`, `quant_cost_bps`, `quant_universe`, …).
+
+This is paper trading only. No live broker integration exists in this codebase.
+
 ## Roadmap (out of scope for MVP)
 
 - Real order execution against Kalshi / Polymarket

@@ -52,6 +52,11 @@ def metrics(request: Request, user: User = Depends(require_user_html)):
     return templates.TemplateResponse(request, "metrics.html", _ctx(user, active="metrics"))
 
 
+@router.get("/quant", response_class=HTMLResponse)
+def quant(request: Request, user: User = Depends(require_user_html)):
+    return templates.TemplateResponse(request, "quant.html", _ctx(user, active="quant"))
+
+
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, user: User = Depends(require_user_html)):
     return templates.TemplateResponse(request, "settings.html", _ctx(user, active="settings"))

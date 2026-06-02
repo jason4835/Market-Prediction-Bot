@@ -194,6 +194,13 @@ class BotSettings(Base):
     scale_in_min_edge_improvement: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
     max_positions_per_market: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
 
+    # v3 — quant equities strategy (paper)
+    quant_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    quant_starting_balance: Mapped[float] = mapped_column(Float, default=10_000.0, nullable=False)
+    quant_top_n: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    quant_cost_bps: Mapped[float] = mapped_column(Float, default=5.0, nullable=False)
+    quant_universe: Mapped[str] = mapped_column(Text, default="", nullable=False)  # blank = strategy default
+
     # v1.6.1 — block extreme-price markets to avoid the "dead market" trap:
     # a finished event still showing as active on Polymarket sits at
     # yes_price near 0 or 1 while waiting for resolution. Claude reads the
@@ -368,3 +375,110 @@ class MarketDivergence(Base):
     similarity: Mapped[float] = mapped_column(Float, nullable=False)  # 0-1 fuzzy match
     cheaper_source: Mapped[str] = mapped_column(String(32), nullable=False)
     detected_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
+
+
+# ============================================================================
+# Quant equities side — paper trading of the TFCSM momentum strategy
+# ============================================================================
+
+
+class StockAccount(Base):
+    """Single-row paper account for the equities strategy, separate from the
+    prediction-market PaperAccount."""
+
+    __tablename__ = "stock_account"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    starting_balance: Mapped[float] = mapped_column(Float, nullable=False)
+    cash: Mapped[float] = mapped_column(Float, nullable=False)
+    equity: Mapped[float] = mapped_column(Float, nullable=False)  # cash + holdings MV
+    invested: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    unrealized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    peak_equity: Mapped[float] = mapped_column(Float, nullable=False)
+    max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    paper_start_date: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_rebalance_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_updated: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class StockPosition(Base):
+    __tablename__ = "stock_positions"
+    __table_args__ = (UniqueConstraint("ticker", name="uq_stock_position_ticker"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    shares: Mapped[float] = mapped_column(Float, nullable=False)
+    avg_price: Mapped[float] = mapped_column(Float, nullable=False)
+    current_price: Mapped[float] = mapped_column(Float, nullable=False)
+    target_weight: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    market_value: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    unrealized_pnl: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False)
+
+
+class StockTrade(Base):
+    __tablename__ = "stock_trades"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)  # BUY / SELL
+    shares: Mapped[float] = mapped_column(Float, nullable=False)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    cost: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    reason: Mapped[str] = mapped_column(String(64), default="rebalance", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
+
+
+class StockEquitySnapshot(Base):
+    __tablename__ = "stock_equity_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    equity: Mapped[float] = mapped_column(Float, nullable=False)
+    cash: Mapped[float] = mapped_column(Float, nullable=False)
+    invested: Mapped[float] = mapped_column(Float, nullable=False)
+    drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
+
+
+class StockSignal(Base):
+    """Latest computed signal set (one row per ticker per rebalance)."""
+
+    __tablename__ = "stock_signals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rebalance_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
+    ticker: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    momentum_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    vol_annual: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    above_sma: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    abs_momentum: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    eligible: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    selected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    weight: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+
+
+class BacktestResult(Base):
+    __tablename__ = "backtest_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    config_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    start_ts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    end_ts: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    n_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    avg_turnover: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    cagr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    vol: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    sharpe: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    sortino: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    calmar: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    oos_cagr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    oos_sharpe: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    bench_cagr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    bench_sharpe: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    bench_max_drawdown: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    curve_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=local_now, nullable=False, index=True)
