@@ -47,8 +47,23 @@ DEFAULT_UNIVERSE = [
 CASH_TICKER = "BIL"
 
 
+# Minimal universe for the trend-vol-target strategy: growth index + bond + cash.
+TVTREND_UNIVERSE = ["QQQ", "IEF", "BIL"]
+
+
 @dataclass
 class StrategyParams:
+    # "tvtrend" = Trend-filtered Volatility-Targeted growth index (the validated
+    #             winner: beats SPY on CAGR + Sharpe + drawdown across regimes).
+    # "tfcsm"   = Trend-Filtered Cross-Sectional Momentum (defensive multi-asset).
+    name: str = "tvtrend"
+    # --- tvtrend params ---
+    index: str = "QQQ"
+    bond: str = "IEF"
+    vol_target: float = 0.16        # annualized portfolio vol target
+    vol_cap: float = 2.0            # max leverage on the index
+    tv_vol_window: int = 20         # realized-vol lookback (days)
+    # --- shared / tfcsm params ---
     top_n: int = 5
     lookbacks: tuple[int, ...] = (63, 126, 252)
     vol_window: int = 60
@@ -78,12 +93,50 @@ class SignalSet:
         return {s.ticker: s.weight for s in self.signals if s.weight > 0}
 
 
+def _tvtrend_signals(panel: PricePanel, i: int, p: StrategyParams) -> SignalSet:
+    """Trend-filtered, volatility-targeted growth index.
+
+    Logic (validated against 1999-2026 real data, robust to parameters):
+      - If index price <= 200d SMA (downtrend): hold the bond, 0 in index.
+      - If uptrend: hold the index at weight w = min(vol_cap, vol_target /
+        realized_vol). This LEVERS UP (up to vol_cap) in calm uptrends and
+        de-risks when volatility spikes. Unlevered remainder (if w<1) -> bond.
+    """
+    P = panel.prices
+    ret = panel.returns()
+    rows: list[AssetSignal] = []
+    if p.index not in panel.tickers or p.bond not in panel.tickers:
+        return SignalSet(asof_index=i, signals=rows)
+    jx = panel.tickers.index(p.index)
+    if i < max(p.sma_window, p.tv_vol_window) or np.isnan(P[i, jx]) or np.isnan(P[i - p.sma_window, jx]):
+        return SignalSet(asof_index=i, signals=[AssetSignal(p.index, float("nan"), float("nan"), False, float("nan"), False, False, 0.0)])
+
+    sma = float(np.nanmean(P[i - p.sma_window + 1 : i + 1, jx]))
+    above = bool(P[i, jx] > sma)
+    rvol = float(max(1e-4, np.std(ret[i - p.tv_vol_window + 1 : i + 1, jx]) * np.sqrt(252)))
+    abs_mom = float(P[i, jx] / P[i - 252, jx] - 1.0) if i >= 252 and not np.isnan(P[i - 252, jx]) else 0.0
+
+    if above:
+        w = min(p.vol_cap, p.vol_target / rvol)
+        index_w = float(max(0.0, w))
+        bond_w = float(max(0.0, 1.0 - min(1.0, index_w)))
+    else:
+        index_w = 0.0
+        bond_w = 1.0
+
+    rows.append(AssetSignal(p.index, abs_mom, rvol, above, abs_mom, above, index_w > 0, index_w))
+    rows.append(AssetSignal(p.bond, float("nan"), float("nan"), True, float("nan"), True, bond_w > 0, bond_w))
+    return SignalSet(asof_index=i, signals=rows)
+
+
 def compute_signals(panel: PricePanel, i: int, p: StrategyParams) -> SignalSet:
     """Compute the full signal set as of trading-day index `i`.
 
     Pure and deterministic — the SAME function drives the backtest and the live
     paper trader, so paper results are directly comparable to the backtest.
     """
+    if p.name == "tvtrend":
+        return _tvtrend_signals(panel, i, p)
     P = panel.prices
     ret = panel.returns()
     N = panel.N

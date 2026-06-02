@@ -936,6 +936,14 @@ def get_settings_route(db: Session = Depends(get_session)):
         "trust_sample_k": row.trust_sample_k,
         "category_skip_min_resolved": row.category_skip_min_resolved,
         "divergence_min_gap": row.divergence_min_gap,
+        "quant_enabled": row.quant_enabled,
+        "quant_strategy": row.quant_strategy,
+        "quant_index": row.quant_index,
+        "quant_bond": row.quant_bond,
+        "quant_vol_target": row.quant_vol_target,
+        "quant_vol_cap": row.quant_vol_cap,
+        "quant_top_n": row.quant_top_n,
+        "quant_cost_bps": row.quant_cost_bps,
         "bot_paused": row.bot_paused,
     }
 
@@ -975,6 +983,14 @@ def post_settings(payload: dict = Body(...), db: Session = Depends(get_session))
         "trust_sample_k": float,
         "category_skip_min_resolved": int,
         "divergence_min_gap": float,
+        "quant_enabled": bool,
+        "quant_strategy": str,
+        "quant_index": str,
+        "quant_bond": str,
+        "quant_vol_target": float,
+        "quant_vol_cap": float,
+        "quant_top_n": int,
+        "quant_cost_bps": float,
         "bot_paused": bool,
     }
     for key, caster in editable.items():

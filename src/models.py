@@ -200,6 +200,12 @@ class BotSettings(Base):
     quant_top_n: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     quant_cost_bps: Mapped[float] = mapped_column(Float, default=5.0, nullable=False)
     quant_universe: Mapped[str] = mapped_column(Text, default="", nullable=False)  # blank = strategy default
+    # Strategy selection: "tvtrend" (validated winner) or "tfcsm" (defensive momentum)
+    quant_strategy: Mapped[str] = mapped_column(String(16), default="tvtrend", nullable=False)
+    quant_index: Mapped[str] = mapped_column(String(16), default="QQQ", nullable=False)
+    quant_bond: Mapped[str] = mapped_column(String(16), default="IEF", nullable=False)
+    quant_vol_target: Mapped[float] = mapped_column(Float, default=0.16, nullable=False)
+    quant_vol_cap: Mapped[float] = mapped_column(Float, default=2.0, nullable=False)
 
     # v1.6.1 — block extreme-price markets to avoid the "dead market" trap:
     # a finished event still showing as active on Polymarket sits at

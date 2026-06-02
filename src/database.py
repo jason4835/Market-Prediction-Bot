@@ -92,6 +92,11 @@ _PENDING_COLUMNS: list[tuple[str, str, str]] = [
     ("settings", "quant_top_n", "INTEGER NOT NULL DEFAULT 5"),
     ("settings", "quant_cost_bps", "DOUBLE PRECISION NOT NULL DEFAULT 5.0"),
     ("settings", "quant_universe", "TEXT NOT NULL DEFAULT ''"),
+    ("settings", "quant_strategy", "VARCHAR(16) NOT NULL DEFAULT 'tvtrend'"),
+    ("settings", "quant_index", "VARCHAR(16) NOT NULL DEFAULT 'QQQ'"),
+    ("settings", "quant_bond", "VARCHAR(16) NOT NULL DEFAULT 'IEF'"),
+    ("settings", "quant_vol_target", "DOUBLE PRECISION NOT NULL DEFAULT 0.16"),
+    ("settings", "quant_vol_cap", "DOUBLE PRECISION NOT NULL DEFAULT 2.0"),
 ]
 
 

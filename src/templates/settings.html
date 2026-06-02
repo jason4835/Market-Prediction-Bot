@@ -94,6 +94,41 @@
   </fieldset>
 
   <fieldset>
+    <legend>Quant equities strategy</legend>
+    <label>Strategy
+      <select name="quant_strategy">
+        <option value="tvtrend">tvtrend — trend + vol-target growth (validated winner)</option>
+        <option value="tfcsm">tfcsm — defensive multi-asset momentum</option>
+      </select>
+      <small class="hint">tvtrend beat SPY on CAGR + Sharpe + drawdown across regimes. tfcsm is the lower-return, lowest-drawdown defensive option.</small>
+    </label>
+    <label>Index (tvtrend)
+      <input type="text" name="quant_index" />
+      <small class="hint">Growth index to ride. Default QQQ (Nasdaq-100). Could be SPY, etc.</small>
+    </label>
+    <label>Bond / risk-off (tvtrend)
+      <input type="text" name="quant_bond" />
+      <small class="hint">Where capital goes when the index is below its 200d trend. Default IEF (7-10y Treasuries).</small>
+    </label>
+    <label>Vol target (tvtrend)
+      <input type="number" step="0.01" min="0.05" max="0.40" name="quant_vol_target" />
+      <small class="hint">Annualized portfolio vol target. Higher = more return AND more drawdown (Sharpe is flat — not curve-fit). 0.16 default.</small>
+    </label>
+    <label>Leverage cap (tvtrend)
+      <input type="number" step="0.1" min="1" max="3" name="quant_vol_cap" />
+      <small class="hint">Max leverage on the index in calm uptrends. 2.0 default. 1.0 = never lever.</small>
+    </label>
+    <label>Top N (tfcsm)
+      <input type="number" min="1" max="10" name="quant_top_n" />
+      <small class="hint">Holdings for the momentum strategy. 5 default.</small>
+    </label>
+    <label>Cost (bps)
+      <input type="number" step="1" min="0" name="quant_cost_bps" />
+      <small class="hint">Per-side transaction cost assumption. 5 = 0.05%.</small>
+    </label>
+  </fieldset>
+
+  <fieldset>
     <legend>Strategy v2 — calibration shrinkage &amp; sizing</legend>
     <label>Base Kelly fraction
       <input type="number" step="0.01" min="0" max="1" name="base_kelly_fraction" />

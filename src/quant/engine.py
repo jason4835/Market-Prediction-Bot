@@ -24,7 +24,7 @@ from src.models import (
 )
 from src.quant.backtest import run_backtest
 from src.quant.data import fetch_panel
-from src.quant.strategy import DEFAULT_UNIVERSE, StrategyParams, compute_signals
+from src.quant.strategy import DEFAULT_UNIVERSE, TVTREND_UNIVERSE, StrategyParams, compute_signals
 from src.utils.logging import get_logger
 from src.utils.time import local_now
 
@@ -42,7 +42,15 @@ def _settings(db: Session) -> BotSettings:
 
 
 def _params(s: BotSettings) -> StrategyParams:
-    return StrategyParams(top_n=int(s.quant_top_n or 5), cost_bps=float(s.quant_cost_bps or 5.0))
+    return StrategyParams(
+        name=(s.quant_strategy or "tvtrend"),
+        index=(s.quant_index or "QQQ"),
+        bond=(s.quant_bond or "IEF"),
+        vol_target=float(s.quant_vol_target or 0.16),
+        vol_cap=float(s.quant_vol_cap or 2.0),
+        top_n=int(s.quant_top_n or 5),
+        cost_bps=float(s.quant_cost_bps or 5.0),
+    )
 
 
 def _universe(s: BotSettings) -> list[str]:
@@ -52,6 +60,9 @@ def _universe(s: BotSettings) -> list[str]:
         if "BIL" not in u:
             u.append("BIL")
         return u
+    if (s.quant_strategy or "tvtrend") == "tvtrend":
+        u = [(s.quant_index or "QQQ").upper(), (s.quant_bond or "IEF").upper(), "BIL"]
+        return list(dict.fromkeys(u))
     return list(DEFAULT_UNIVERSE)
 
 
@@ -132,6 +143,14 @@ def _is_new_month(last: dt.datetime | None, now: dt.datetime) -> bool:
     return (last.year, last.month) != (now.year, now.month)
 
 
+def _due_for_rebalance(strategy: str, last: dt.datetime | None, now: dt.datetime) -> bool:
+    if last is None:
+        return True
+    if strategy == "tvtrend":
+        return (now - last).total_seconds() >= 5 * 86400  # weekly
+    return _is_new_month(last, now)
+
+
 def run_quant_paper_step(force_rebalance: bool = False) -> dict:
     """Daily step: fetch prices, mark to market, snapshot equity, and rebalance
     on a fresh calendar month (or when forced)."""
@@ -162,7 +181,7 @@ def run_quant_paper_step(force_rebalance: bool = False) -> dict:
 
         now = local_now()
         did_rebalance = False
-        if force_rebalance or _is_new_month(acc.last_rebalance_at, now):
+        if force_rebalance or _due_for_rebalance(params.name, acc.last_rebalance_at, now):
             sigset = compute_signals(panel, i, params)
             # Persist the signal set (replace prior).
             db.execute(delete(StockSignal))
@@ -182,12 +201,24 @@ def run_quant_paper_step(force_rebalance: bool = False) -> dict:
             did_rebalance = True
             _mark_to_market(db, acc, latest_price)
 
-        # Daily equity snapshot — at most one per calendar day.
+        # Daily equity snapshot — at most one per calendar day. Also accrue
+        # one day of margin financing when the book is leveraged (cash < 0).
         start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
         existing_today = db.scalar(
             select(StockEquitySnapshot).where(StockEquitySnapshot.taken_at >= start_of_day).limit(1)
         )
         if existing_today is None:
+            if acc.cash < 0:
+                # daily T-bill rate from BIL + 1%/yr borrow spread
+                rf_daily = 0.04 / 252
+                if "BIL" in panel.tickers:
+                    bj = panel.tickers.index("BIL")
+                    if i >= 1 and panel.prices[i - 1, bj] > 0:
+                        rf_daily = max(0.0, float(panel.prices[i, bj] / panel.prices[i - 1, bj] - 1.0))
+                financing = abs(acc.cash) * (rf_daily + 0.01 / 252)
+                acc.cash -= financing
+                db.add(acc); db.commit()
+                _mark_to_market(db, acc, latest_price)
             db.add(StockEquitySnapshot(
                 equity=acc.equity, cash=acc.cash, invested=acc.invested, drawdown=acc.max_drawdown,
             ))

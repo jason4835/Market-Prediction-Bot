@@ -171,14 +171,21 @@
       .then((data) => {
         Object.entries(data || {}).forEach(([k, v]) => {
           const inp = form.querySelector(`[name="${k}"]`);
-          if (inp && typeof v === "number") { inp.value = v; inp.placeholder = String(v); }
+          if (!inp) return;
+          if (typeof v === "number" || typeof v === "string") { inp.value = v; inp.placeholder = String(v); }
         });
       })
       .catch(() => {});
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const payload = {};
-      new FormData(form).forEach((v, k) => { if (v !== "") payload[k] = Number(v); });
+      // Numeric inputs -> Number; selects / text inputs -> string.
+      new FormData(form).forEach((v, k) => {
+        if (v === "") return;
+        const el = form.querySelector(`[name="${k}"]`);
+        const isText = el && (el.tagName === "SELECT" || el.type === "text");
+        payload[k] = isText ? v : Number(v);
+      });
       const r = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

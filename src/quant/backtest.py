@@ -61,9 +61,23 @@ def run_backtest(panel: PricePanel, params: StrategyParams, benchmark: str = "SP
     if T < 300:
         return {"error": "insufficient history"}
 
-    rebal = set(_month_end_indices(panel.dates))
+    # tvtrend reweights weekly (vol estimates barely move day-to-day, so weekly
+    # captures the vol-targeting benefit at ~1/5 the turnover/cost); tfcsm
+    # rebalances monthly.
+    if params.name == "tvtrend":
+        rebal = set(range(0, T, 5))
+    else:
+        rebal = set(_month_end_indices(panel.dates))
     cash_j = panel.tickers.index(params.cash_ticker) if params.cash_ticker in panel.tickers else 0
     cost = params.cost_bps / 10000.0
+
+    # Risk-free / financing series (BIL daily return; ~1%/yr when unavailable).
+    if "BIL" in panel.tickers:
+        bil = ret[:, panel.tickers.index("BIL")]
+        rf = np.where(panel.prices[:, panel.tickers.index("BIL")] > 0, bil, 0.01 / 252)
+    else:
+        rf = np.full(T, 0.01 / 252)
+    borrow_spread = 0.01 / 252  # margin financing premium over T-bills
 
     w = np.zeros(N)
     w[cash_j] = 1.0
@@ -71,15 +85,20 @@ def run_backtest(panel: PricePanel, params: StrategyParams, benchmark: str = "SP
     turnovers = []
     for i in range(1, T):
         port_r = float(np.dot(w, ret[i]))
-        w = w * (1 + ret[i])
-        s = w.sum()
-        if s > 0:
-            w = w / s
+        gross = float(w.sum())
+        if gross > 1.0:  # leverage financing cost on the borrowed portion
+            port_r -= (gross - 1.0) * (rf[i] + borrow_spread)
+        # Drift weights as fractions of (grown) equity — exact for leverage:
+        #   w_i' = w_i*(1+r_i) / (1+port_r)
+        denom = 1.0 + port_r
+        if denom > 0:
+            w = w * (1 + ret[i]) / denom
         c = 0.0
         if (i - 1) in rebal:
             tgt = np.zeros(N)
             for tk, wt in target_weights(panel, i - 1, params).items():
-                tgt[panel.tickers.index(tk)] = wt
+                if tk in panel.tickers:
+                    tgt[panel.tickers.index(tk)] = wt
             to = float(np.abs(tgt - w).sum())
             turnovers.append(to)
             c = to * cost

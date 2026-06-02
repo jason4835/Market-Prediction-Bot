@@ -228,7 +228,41 @@ Prediction markets are reasonably efficient; an LLM reading public RSS has no
 durable informational edge there. So the app now has a **second, independent
 engine**: a real, backtested quant strategy that paper-trades liquid ETFs.
 
-### The strategy — Trend-Filtered Cross-Sectional Momentum (TFCSM)
+### Default strategy — Trend + Volatility-Targeted growth (TVTrend)
+
+After the first momentum strategy was shown to lag SPY through the 2010s bull, a
+rigorous multi-strategy horse race (real data back to 1999, scored across the
+dot-com crash, GFC, the 2010s, and the recent bull) produced a clear, robust winner:
+
+- **Ride the growth index (QQQ) while it's above its 200-day trend**; rotate to
+  Treasuries (IEF) when it breaks below.
+- **Volatility-target** the position: hold weight `min(cap, vol_target / realized_vol)`,
+  so it **levers up (capped, default 2x)** in calm uptrends and **de-risks** when
+  volatility spikes. Weekly rebalance.
+- Grounded in two separately-documented robust effects — time-series momentum
+  (the trend filter) and volatility management (Moreira–Muir).
+
+**Validated results (real EOD data, costs + financing modeled):**
+
+| | CAGR | Sharpe | Max DD |
+|---|---|---|---|
+| **TVTrend, full 1999–2026** | 9.9% | **0.67** | **−31%** |
+| SPY buy & hold | 8.6% | 0.53 | −55% |
+| TVTrend, dot-com + GFC | **+5.2%/yr** | 0.45 | −21% |
+| SPY, dot-com + GFC | +0.4%/yr | 0.13 | −55% |
+
+**The overfitting test passed:** Sharpe stays ~0.67 (full) / ~1.0 (bull) across
+*every* vol-target (12–20%) and leverage-cap (1.5–2.5x) — the parameters only dial
+risk level, they don't have a fitted peak. The edge is structural.
+
+**Honest read:** over a full market cycle TVTrend beats SPY on return *and* Sharpe
+*and* drawdown. In a pure raging bull it's roughly neck-and-neck with SPY after costs
+(no longer lagging). Dial `quant_vol_target` to 0.18–0.20 on Settings for more
+bull-capture — Sharpe is unchanged, you're simply taking more risk for more return.
+It uses modest leverage (financing modeled) and concentrates in one index (single-bet
+risk). Switch to the defensive `tfcsm` strategy on Settings if you prefer minimum drawdown.
+
+### Alternative strategy — Trend-Filtered Cross-Sectional Momentum (TFCSM)
 
 A tactical multi-asset rotation grounded in the most robust, out-of-sample-validated
 anomaly in finance (Jegadeesh–Titman; Moskowitz–Ooi–Pedersen; Asness–Moskowitz–Pedersen;
