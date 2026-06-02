@@ -54,21 +54,24 @@ def _params(s: BotSettings) -> StrategyParams:
 
 
 def _universe(s: BotSettings) -> list[str]:
+    # SPY is always included so the backtest's SPY benchmark resolves (it is NOT
+    # traded by tvtrend, which only uses index+bond — it's the benchmark column).
     raw = (s.quant_universe or "").strip()
     if raw:
         u = [t.strip().upper() for t in raw.split(",") if t.strip()]
-        if "BIL" not in u:
-            u.append("BIL")
+        for extra in ("SPY", "BIL"):
+            if extra not in u:
+                u.append(extra)
         return u
     if (s.quant_strategy or "tvtrend") == "tvtrend":
-        u = [(s.quant_index or "QQQ").upper(), (s.quant_bond or "IEF").upper(), "BIL"]
+        u = [(s.quant_index or "QQQ").upper(), (s.quant_bond or "IEF").upper(), "SPY", "BIL"]
         return list(dict.fromkeys(u))
-    return list(DEFAULT_UNIVERSE)
+    return list(dict.fromkeys(list(DEFAULT_UNIVERSE) + ["SPY"]))
 
 
 # ---------------------------------------------------------------- backtest ----
 
-def run_backtest_and_store(db: Session, years: float = 20.0) -> BacktestResult | None:
+def run_backtest_and_store(db: Session, years: float = 27.0) -> BacktestResult | None:
     s = _settings(db)
     universe = _universe(s)
     panel = fetch_panel(universe, years=years)
