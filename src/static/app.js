@@ -601,6 +601,7 @@
     const setp = (id, v, fn) => { const e = document.getElementById(id); if (!e) return; e.textContent = fn(v); e.classList.remove("pos","neg"); if (typeof v==="number" && v) e.classList.add(v>0?"pos":"neg"); };
     set("q-equity", "$" + fmt(d.equity));
     setp("q-return", d.total_return, (v) => fmtPct(v));
+    set("q-lev", (d.leverage !== undefined ? fmt(d.leverage, 2) + "×" : "—"));
     set("q-cash", "$" + fmt(d.cash));
     set("q-invested", "$" + fmt(d.invested));
     setp("q-unreal", d.unrealized_pnl, (v) => "$" + fmt(v));

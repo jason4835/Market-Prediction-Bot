@@ -34,6 +34,7 @@ from src.paper_trading.performance_metrics import (
     win_rate,
 )
 from src.risk.validate_risk import STOP_FILE
+from src.utils.time import local_now
 from src.models import (
     BacktestResult,
     CryptoAccount,
@@ -776,10 +777,12 @@ def api_quant_account(db: Session = Depends(get_session)):
     if a is None:
         return {}
     ret_pct = (a.equity / a.starting_balance - 1.0) if a.starting_balance else 0.0
+    leverage = (a.invested / a.equity) if a.equity else 0.0
     return {
         "starting_balance": a.starting_balance, "cash": a.cash, "equity": a.equity,
         "invested": a.invested, "realized_pnl": a.realized_pnl, "unrealized_pnl": a.unrealized_pnl,
         "peak_equity": a.peak_equity, "max_drawdown": a.max_drawdown, "total_return": ret_pct,
+        "leverage": leverage,  # invested / equity (>1 = borrowing on margin, by design)
         "paper_start_date": a.paper_start_date.isoformat() if a.paper_start_date else None,
         "last_rebalance_at": a.last_rebalance_at.isoformat() if a.last_rebalance_at else None,
         "last_updated": a.last_updated.isoformat() if a.last_updated else None,
@@ -810,7 +813,15 @@ def api_quant_signals(db: Session = Depends(get_session)):
 @router.get("/quant/equity")
 def api_quant_equity(limit: int = 500, db: Session = Depends(get_session)):
     rows = list(db.scalars(select(StockEquitySnapshot).order_by(StockEquitySnapshot.taken_at).limit(limit)).all())
-    return [{"t": s.taken_at.isoformat() if s.taken_at else "", "equity": s.equity, "drawdown": s.drawdown} for s in rows]
+    out = [{"t": s.taken_at.isoformat() if s.taken_at else "", "equity": s.equity, "drawdown": s.drawdown} for s in rows]
+    # Append a live "now" point so the curve's end matches the live equity card
+    # (snapshots are daily; positions mark to market continuously).
+    acc = db.scalar(select(StockAccount).limit(1))
+    if acc is not None:
+        now_iso = (acc.last_updated or local_now()).isoformat()
+        if not out or out[-1]["equity"] != acc.equity:
+            out.append({"t": now_iso, "equity": acc.equity, "drawdown": acc.max_drawdown})
+    return out
 
 
 @router.get("/quant/trades")
