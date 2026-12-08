@@ -8,6 +8,8 @@ The FastAPI app scans Kalshi and Polymarket, drafts research from RSS and ESPN, 
 
 The part that is measured is a locked study of liquid ETFs. It asks whether a pre-registered trend and volatility rule, or a weekly ridge regression, beats simple baselines on QQQ after costs on data that was not used to choose parameters. On the locked test that starts in 2016, it does not: the gaps versus QQQ are inside the bootstrap noise. A longer window that includes 2000 to 2002 and 2008 is below. There the same rule cuts the drawdown, and the CAGR and Sharpe gaps versus QQQ still have intervals that include zero.
 
+The funding-rate carry has its own locked study further down. It is a separate book from the ETF test.
+
 ## Result
 
 Test window: the first return is 2016-01-08 and the last is 2026-12-08 (2,745 trading days). The position for each day is chosen at the previous close. Costs are 5 bps commission plus 2 bps slippage on one-way turnover. Borrowing above 100% gross pays the lagged T-bill rate plus 1% a year. The selected rule does not use leverage.
@@ -306,6 +308,62 @@ pytest
 
 GitHub Actions runs those four commands on Python 3.12.
 
+## Crypto funding carry
+
+The carry book is long the spot coin and short the USD-M perpetual for the same dollar notional. Price changes cancel except for the basis. The short receives funding when the rate is positive and pays it when the rate is negative. The dashboard page is not this study. That page still reads the short public OKX history. The numbers here are from `python -m src.carry`.
+
+Binance's fapi and spot REST returned HTTP 451 from this environment, and Bybit returned HTTP 403. The OKX public funding history answered, and paging it returned 274 settlements back to 2026-09-08, which is too short for a locked test. Deribit's public history answered for the inverse perpetual. That contract pays funding continuously, so it was not mixed into a linear book. The cache is Binance's public archive, `data.binance.vision`: USD-M funding, the spot 8-hour kline open, and the mark-price 8-hour open, for BTCUSDT and ETHUSDT. A missing mark bar is filled with the USD-M last-price open. The manifest records 36 such asset-bars. The panel is 7,578 contiguous 8-hour bars from 2020-01-01 00:00 UTC through 2026-11-30 16:00 UTC, stored in `data/carry/panel.csv`. The study reads that file and does not use the network unless you pass `--refresh`.
+
+The signal needs 21 settled rates, so the first validation decision is 2020-01-07 16:00 UTC. Validation scores settlements through 2022-12-31 16:00 UTC. The test is 2023-01-01 00:00 UTC through 2026-11-30 16:00 UTC: 1,430 UTC days and 4,289 intervals. The entry hurdle and the asset set were chosen only on validation. The rule was maximum validation excess Sharpe, then a shallower validation drawdown, then fewer assets, then a higher hurdle. Lookback (21 settlements), the exit level (half the entry hurdle), the 5% hedge band, 10% initial margin, 5% maintenance, and the fee schedule were fixed in `config/carry.toml` and were not searched.
+
+At each settlement the signal is the mean of the last 21 funding rates, including the rate just printed, annualized with 3 times 365. The position chosen there earns the next settlement, not the one just observed. Tests lock that lag. Spot notional is equity divided by 1.10, and the short posts 10% of perp notional as margin, so the coin and the margin together use the equity allocated to that asset. Posted margin earns nothing. Idle USDT earns the lagged 13-week T-bill (`^IRX`: the last print whose session date is strictly before the decision's UTC date, carried across weekends). Excess return subtracts that T-bill on the whole book, including capital posted as margin. A parallel move that leaves perp-wallet cash under 5% of perp notional is resized back to equal dollar notionals, and so is a hedge gap wider than 5%. Fees are the Binance VIP 0 taker schedule, 10 bps on spot and 5 bps on the perpetual, plus 1 bp of slippage on each leg. Spot maker on that schedule is also 10 bps, so the spot cost is not a maker discount. Slippage is an assumption for a small BTC or ETH order, not a measured impact.
+
+This path does not include exchange default, auto-deleveraging, an insurance-fund shortfall, or a withdrawal halt. A venue failure can take the collateral. That risk is not in the Sharpe ratio.
+
+Excess Sharpe is `mean(daily return - compounded lagged T-bill) / sample standard deviation of that excess * sqrt(365)`. A day compounds the 8-hour bars that settle on that UTC date. The interval is a circular block bootstrap with 21-day blocks, 2,000 draws, and the 2.5 and 97.5 percentiles. Cash earns the T-bill and nothing else, so its excess is zero and its interval is degenerate.
+
+The validation winner is ETH only, with a 10% entry hurdle. Validation excess Sharpe was 6.50, validation CAGR 20.9%, validation max drawdown -4.7%. Mean funding in that window was 17.4% APR for BTC and 22.0% APR for ETH.
+
+| Book | CAGR | Excess Sharpe | 95% interval | Max drawdown | Vol |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Funding carry, ETH, 10% hurdle | 6.4% | 3.17 | 1.06 to 5.16 | -0.23% | 0.55% |
+| Same book, fees set to zero | 7.2% | 5.71 | 4.23 to 7.17 | -0.15% | 0.44% |
+| Same book, short fully funded | 5.1% | 1.53 | -0.67 to 3.54 | -0.13% | 0.32% |
+| Cash at the T-bill | 4.6% | 0.00 | 0.00 to 0.00 | 0 | 0 |
+| Buy and hold BTC | 38.3% | 0.85 | -0.22 to 1.92 | -53.6% | 44.4% |
+
+What this says:
+
+- After costs the carry compounded at 6.4% against 4.6% for T-bills. Total return over the test is 27.5% for the carry, 19.1% for cash, and 255.6% for BTC. The carry finished ahead of cash and far behind BTC.
+- The carry's excess-Sharpe interval is 1.06 to 5.16 and excludes zero. BTC's interval is -0.22 to 1.92 and includes zero. Carry minus BTC on excess Sharpe is 2.32, with an interval of 0.02 to 4.61. The lower end is just above zero. That comparison is risk-adjusted. BTC's wealth path peaks on 2025-10-06 and troughs on 2026-11-21, a drawdown of -53.6%.
+- The Sharpe is high because the variance is tiny, not because the return is large. The book is in the market for 33.0% of test settlements. A day left in T-bills is a small positive day, which is why 95.9% of test days are up. Most of that hit rate is the cash rate.
+- Fees remove 0.84 percentage points of CAGR (7.2% with zero cost, 6.4% with the taker schedule). Cumulative fees are 3.4% of starting capital. Cumulative funding credited is 17.1% of starting capital. Turnover, defined as half the sum of spot and perp notional traded, divided by average equity, is 4.46 times per year. No maintenance flatten fired.
+- Fully funding the short (initial margin 100%, so each leg's notional is half of equity) cuts test CAGR to 5.1% and excess Sharpe to 1.53. The interval is -0.67 to 3.54 and includes zero. Beating cash in this sample depends on posting 10% margin on the perp rather than funding both legs in full.
+- Across all 18 pre-specified configs, test excess Sharpe ran from -0.61 to 4.32. The 4.32 config was ETH with a 15% hurdle. It was not the validation winner. Holding both coins whenever trailing funding was positive had test CAGR 4.0% and excess Sharpe -0.61, which is worse than cash. Mean settled funding in the test was 7.2% APR for BTC and 7.2% for ETH. 13.5% of BTC settlements and 14.3% of ETH settlements were negative. The validation Sharpe of 6.50 was a richer regime than the one the test actually delivered.
+
+Negative funding inside the test is small. ETH's worst run is 2026-04-23 08:00 UTC to 2026-04-28 08:00 UTC, 16 settlements, sum of rates -0.000975. Over those timestamps the carry's equity moved with cash, so the selected book was flat and did not pay that spell. The worst single ETH print in the test is -0.000365 on 2026-02-23 08:00 UTC. The strategy's own worst drawdown is -0.23%, from the 2026-08-26 00:00 UTC peak to the 2026-09-01 16:00 UTC trough. Cash returned +0.068% between those same two timestamps. The largest absolute basis in the test is 0.49% for BTC and 0.39% for ETH, both at 2023-07-31 00:00 UTC.
+
+The worst funding in the archive is not in the test. It is in the validation window that chose the hurdle. BTC's worst run is 2020-03-12 16:00 UTC to 2020-03-20 08:00 UTC, 24 settlements, sum of rates -0.0104, and the print on 2020-03-13 08:00 UTC is -0.30%. That week is the March 2020 crash. ETH's worst single print is -0.356% on 2021-05-19 16:00 UTC. ETH's worst run is 2022-09-08 08:00 UTC to 2022-09-16 08:00 UTC, 25 settlements, sum of rates -0.0135, the week of the Ethereum merge. A test that starts in 2023 does not include those spells.
+
+A block of 21 days can be shorter than a funding regime, so the interval can be too narrow. The drop from a 6.50 validation Sharpe to 3.17 on the test is the clearer warning. Choosing among 18 configs still peeks at the validation window. The 0.23% test drawdown is the worst peak-to-trough on this path. It is not a claim that the trade cannot lose more. The 2020 and 2021 prints show a single settlement can cost 0.3% of notional, and those prints were visible when the hurdle was chosen.
+
+Figures below are the files written by `python -m src.carry`. The same numbers are in `docs/carry_results.json`.
+
+![Locked test equity versus cash and BTC](docs/figures/carry_test_equity.png)
+
+![Locked test drawdowns](docs/figures/carry_test_drawdown.png)
+
+![Locked test excess Sharpe with block bootstrap intervals](docs/figures/carry_test_sharpe.png)
+
+![Settled funding APR in the locked test](docs/figures/carry_test_funding.png)
+
+```bash
+python -m src.carry
+python -m src.carry --refresh
+```
+
+The first command reads the cache. `--refresh` re-downloads the archive and rewrites the panel.
+
 ## App
 
 The web app is a separate paper account. It is not the study above.
@@ -329,22 +387,26 @@ No live API key is stored in the repo. `.env.example` contains placeholders only
 
 The quant page can rerun a backtest of whatever parameters are saved in settings. That run uses the same next-close engine as the study, with the saved cost and a lagged BIL cash rate (or 1% a year before BIL exists). It is not the locked test unless the saved parameters match the validation pick and you still prefer `python -m src.evaluation` for the table above. Default settings are the validation pick: 20% vol target, 1.0 cap, 200-day average, 21-day vol, 5 bps plus 2 bps slippage.
 
-The crypto page paper-trades a funding-rate carry using public OKX history. The signal uses trailing funding only, and fees are charged on turnover. The history the exchange returns is short. This README does not quote an annualized Sharpe from it.
+The crypto page paper-trades a funding carry from the short public OKX history. That run is not the locked test above. Use `python -m src.carry` for the table.
 
 Layout:
 
 ```
-src/evaluation/     locked study, CLI is python -m src.evaluation
+src/evaluation/     locked ETF study, CLI is python -m src.evaluation
+src/carry/          locked funding-carry study, CLI is python -m src.carry
 src/quant/          paper book and dashboard backtest, same signal function
-src/crypto/         funding-carry paper book
+src/crypto/         funding-carry paper book, short OKX history
 src/prediction/     LLM probability, shrinkage, edge after the spread
 src/risk/           fractional Kelly and account limits
 src/paper_trading/  prediction-market paper fills and scorekeeping
 config/evaluation.toml
+config/carry.toml
 data/prices/        cached adjusted closes used by the ETF study
+data/carry/         cached 8h funding, spot, and perp prices
 data/markets/       resolved contracts, pre-resolution prices, and cached Claude outputs
-docs/figures/       charts committed from both studies
+docs/figures/       charts committed from the studies
 docs/results.json   ETF metrics, grid, and curves
+docs/carry_results.json  funding-carry metrics, grid, and curves
 docs/market_results.json  resolved-contract metrics
 ```
 
