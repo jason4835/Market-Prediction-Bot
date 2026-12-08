@@ -36,7 +36,6 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="Prediction Market Paper-Trading Bot", lifespan=lifespan)
-
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.SECRET_KEY,
@@ -44,20 +43,15 @@ def create_app() -> FastAPI:
         same_site="lax",
         session_cookie="pmbot_session",
     )
-
     app.mount("/static", StaticFiles(directory="src/static"), name="static")
-
     register_auth_exception_handlers(app)
     app.include_router(auth_router)
     app.include_router(dashboard_router)
     app.include_router(api_router)
-
     return app
 
 
 app = create_app()
-
-
 if __name__ == "__main__":
     s = get_settings()
     uvicorn.run("src.main:app", host=s.HOST, port=s.PORT, reload=False)

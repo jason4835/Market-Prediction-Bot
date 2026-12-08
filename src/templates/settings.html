@@ -29,7 +29,7 @@
     </label>
     <label>Min confidence
       <input type="number" step="0.01" name="min_confidence" />
-      <small class="hint">0–1. Claude must report at least this confidence.</small>
+      <small class="hint">0-1. Claude must report at least this confidence.</small>
     </label>
     <label>Starting balance ($)
       <input type="number" step="0.01" name="starting_balance" />
@@ -65,7 +65,7 @@
     </label>
     <label>Watchlist confidence threshold
       <input type="number" step="0.01" name="watchlist_confidence_threshold" />
-      <small class="hint">Softer than min_confidence. 0–1.</small>
+      <small class="hint">Softer than min_confidence. 0-1.</small>
     </label>
     <label>Watchlist expiration (hours)
       <input type="number" min="1" name="watchlist_expiration_hours" />
@@ -97,10 +97,10 @@
     <legend>Quant equities strategy</legend>
     <label>Strategy
       <select name="quant_strategy">
-        <option value="tvtrend">tvtrend — trend + vol-target growth (validated winner)</option>
-        <option value="tfcsm">tfcsm — defensive multi-asset momentum</option>
+        <option value="tvtrend">tvtrend: trend plus vol target</option>
+        <option value="tfcsm">tfcsm: multi-asset momentum</option>
       </select>
-      <small class="hint">tvtrend beat SPY on CAGR + Sharpe + drawdown across regimes. tfcsm is the lower-return, lowest-drawdown defensive option.</small>
+      <small class="hint">tvtrend is the rule in the locked study. It did not beat buy-and-hold QQQ on the 2016-2026 test. tfcsm is a separate monthly rotation and was not part of that test.</small>
     </label>
     <label>Index (tvtrend)
       <input type="text" name="quant_index" />
@@ -112,11 +112,11 @@
     </label>
     <label>Vol target (tvtrend)
       <input type="number" step="0.01" min="0.05" max="0.40" name="quant_vol_target" />
-      <small class="hint">Annualized portfolio vol target. Higher = more return AND more drawdown (Sharpe is flat — not curve-fit). 0.16 default.</small>
+      <small class="hint">Annualized vol target. The validation window picked 0.20. Higher targets take more risk.</small>
     </label>
     <label>Leverage cap (tvtrend)
       <input type="number" step="0.1" min="1" max="3" name="quant_vol_cap" />
-      <small class="hint">Max leverage on the index in calm uptrends. 2.0 default. 1.0 = never lever.</small>
+      <small class="hint">Max weight on the index. 1.0 never levers. The validation window picked 1.0.</small>
     </label>
     <label>Top N (tfcsm)
       <input type="number" min="1" max="10" name="quant_top_n" />
@@ -144,7 +144,7 @@
     </label>
     <label>Fee (bps/leg)
       <input type="number" step="0.5" min="0" name="crypto_fee_bps" />
-      <small class="hint">Per-leg fee assumption. 3 = maker/limit. Turnover is the killer — keep low.</small>
+      <small class="hint">Per-leg fee assumption. Faster rebalance schedules have failed once fees are included.</small>
     </label>
     <label>Universe
       <input type="text" name="crypto_universe" placeholder="BTC,ETH,SOL,XRP,DOGE,…" />
@@ -153,7 +153,7 @@
   </fieldset>
 
   <fieldset>
-    <legend>Strategy v2 — calibration shrinkage &amp; sizing</legend>
+    <legend>Strategy v2 - calibration shrinkage &amp; sizing</legend>
     <label>Base Kelly fraction
       <input type="number" step="0.01" min="0" max="1" name="base_kelly_fraction" />
       <small class="hint">Fraction of full Kelly for a fully-trusted signal. 0.25 = quarter-Kelly. Scaled DOWN by trust for unproven categories.</small>

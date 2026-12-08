@@ -13,7 +13,6 @@ from src.research.sources import persist_mentions
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
-
 _PROMPT_PATH = Path("prompts/research_brief_prompt.md")
 
 
@@ -44,16 +43,13 @@ def _llm_brief(question: str, articles: list[dict]) -> dict | None:
     if not settings.ANTHROPIC_API_KEY:
         return None
     try:
-        import anthropic  # local import keeps the module optional at import time
+        import anthropic
     except Exception:
         return None
-
     template = _load_prompt()
-    user_msg = (
-        template.replace("{question}", question)
-        .replace("{articles}", wrap_untrusted(articles))
+    user_msg = template.replace("{question}", question).replace(
+        "{articles}", wrap_untrusted(articles)
     )
-
     try:
         from src.llm.usage import track_messages_create
 
@@ -68,7 +64,6 @@ def _llm_brief(question: str, articles: list[dict]) -> dict | None:
         text = "".join(
             block.text for block in msg.content if getattr(block, "type", "") == "text"
         ).strip()
-        # Strip code fences if any
         if text.startswith("```"):
             text = text.strip("`")
             text = text.split("\n", 1)[1] if "\n" in text else text
@@ -90,19 +85,22 @@ def generate_brief(db: Session, market: Market) -> ResearchBrief:
     settings = get_settings()
     rss = fetch_articles(market.question, settings.rss_feed_list)
     espn = fetch_sport_articles(market.question)
-    # ESPN first so sport-specific news + scoreboard win the top spots when
-    # they exist; RSS fills the rest.
     articles = (espn + rss)[:30]
-
     data = _llm_brief(market.question, articles) or _deterministic_brief(market.question, articles)
-
     brief = ResearchBrief(
         market_id=market.id,
         summary=data["summary"],
         bull_narrative=data["bull_narrative"],
         bear_narrative=data["bear_narrative"],
         sources_json=json.dumps(
-            [{"title": a.get("title", ""), "link": a.get("link", ""), "source": a.get("source", "")} for a in articles]
+            [
+                {
+                    "title": a.get("title", ""),
+                    "link": a.get("link", ""),
+                    "source": a.get("source", ""),
+                }
+                for a in articles
+            ]
         ),
         category=market.category or "other",
     )

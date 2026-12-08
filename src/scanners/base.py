@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional, Protocol
+from typing import Protocol
 
 from pydantic import BaseModel
 
@@ -16,7 +16,7 @@ class NormalizedMarket(BaseModel):
     no_price: float
     volume: float = 0.0
     liquidity: float = 0.0
-    expires_at: Optional[datetime] = None
+    expires_at: datetime | None = None
 
 
 class MarketScanner(Protocol):
@@ -26,11 +26,10 @@ class MarketScanner(Protocol):
 
 
 def compute_spread(m: NormalizedMarket) -> float:
-    # Two-sided implied probabilities should sum to ~1.0; deviation is the spread cost.
-    return max(0.0, abs((m.yes_price + m.no_price) - 1.0))
+    return max(0.0, abs(m.yes_price + m.no_price - 1.0))
 
 
-def days_to_expiration(m: NormalizedMarket, now: Optional[datetime] = None) -> float:
+def days_to_expiration(m: NormalizedMarket, now: datetime | None = None) -> float:
     if m.expires_at is None:
         return 9999.0
     now = now or local_now()
@@ -59,6 +58,6 @@ def passes_filters(
         return False
     if compute_spread(m) > max_spread:
         return False
-    if not (0.0 <= m.yes_price <= 1.0) or not (0.0 <= m.no_price <= 1.0):
+    if not 0.0 <= m.yes_price <= 1.0 or not 0.0 <= m.no_price <= 1.0:
         return False
     return True

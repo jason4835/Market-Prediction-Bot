@@ -1,0 +1,7 @@
+{
+  "QQQ": "yahoo_chart_adjclose",
+  "SPY": "yahoo_chart_adjclose",
+  "IEF": "yahoo_chart_adjclose",
+  "BIL": "yahoo_chart_adjclose",
+  "^IRX": "yahoo_chart_adjclose"
+}

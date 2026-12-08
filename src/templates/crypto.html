@@ -3,12 +3,12 @@
 {% block content %}
 <h1>Crypto funding carry</h1>
 <p class="muted">
-  Delta-neutral funding harvest: long spot + short perpetual on the highest-funding coins,
-  so there's <strong>no price exposure</strong> — the return is the funding stream, nearly
-  uncorrelated to crypto price <em>and</em> to stocks. Backtests proved turnover is the killer,
-  so this is hold-and-harvest (weekly rebalance, maker fees, hysteresis), not rotation.
-  <strong>Honest expectation:</strong> thin in calm regimes (~1–3% APR now) but high-Sharpe and
-  it auto-ramps when funding spikes. Value = an uncorrelated diversifier. <strong>Paper only.</strong>
+  Delta-neutral funding harvest: long spot and short perpetual on the coins with the
+  highest funding, so price moves cancel and the book collects the funding payment.
+  Rebalance is weekly, with a fee and hysteresis, because turnover ate the carry in
+  faster variants. The backtest only sees the funding history the exchange returns
+  (a few months). An annualized Sharpe on that window is not evidence of a stable edge.
+  <strong>Paper only.</strong>
 </p>
 
 <div class="controls">
@@ -18,28 +18,28 @@
 
 <div class="card-section-label">Paper account</div>
 <div class="cards">
-  <div class="card"><div class="label">Equity</div><div class="value" id="c-equity">—</div></div>
-  <div class="card"><div class="label">Total return</div><div class="value" id="c-return">—</div></div>
-  <div class="card"><div class="label">Funding collected</div><div class="value" id="c-funding">—</div></div>
-  <div class="card"><div class="label">Fees paid</div><div class="value" id="c-fees">—</div></div>
-  <div class="card"><div class="label">Open positions</div><div class="value" id="c-npos">—</div></div>
-  <div class="card"><div class="label">Last rebalance</div><div class="value small" id="c-rebal">—</div></div>
+  <div class="card"><div class="label">Equity</div><div class="value" id="c-equity">-</div></div>
+  <div class="card"><div class="label">Total return</div><div class="value" id="c-return">-</div></div>
+  <div class="card"><div class="label">Funding collected</div><div class="value" id="c-funding">-</div></div>
+  <div class="card"><div class="label">Fees paid</div><div class="value" id="c-fees">-</div></div>
+  <div class="card"><div class="label">Open positions</div><div class="value" id="c-npos">-</div></div>
+  <div class="card"><div class="label">Last rebalance</div><div class="value small" id="c-rebal">-</div></div>
 </div>
 
 <section>
   <h2>Backtest <span class="muted" style="font-size:13px;">(realized carry over OKX history, realistic fees)</span></h2>
   <div class="cards">
-    <div class="card"><div class="label">Net APR</div><div class="value" id="cb-apr">—</div></div>
-    <div class="card"><div class="label">Sharpe</div><div class="value" id="cb-sharpe">—</div></div>
-    <div class="card"><div class="label">Vol</div><div class="value" id="cb-vol">—</div></div>
-    <div class="card"><div class="label">Max drawdown</div><div class="value" id="cb-dd">—</div></div>
-    <div class="card"><div class="label">% periods positive</div><div class="value" id="cb-pos">—</div></div>
+    <div class="card"><div class="label">Net APR</div><div class="value" id="cb-apr">-</div></div>
+    <div class="card"><div class="label">Sharpe</div><div class="value" id="cb-sharpe">-</div></div>
+    <div class="card"><div class="label">Vol</div><div class="value" id="cb-vol">-</div></div>
+    <div class="card"><div class="label">Max drawdown</div><div class="value" id="cb-dd">-</div></div>
+    <div class="card"><div class="label">% periods positive</div><div class="value" id="cb-pos">-</div></div>
   </div>
   <div class="chart-wrap"><canvas id="crypto-bt-chart"></canvas></div>
 </section>
 
 <section>
-  <h2>Funding board <span class="muted" style="font-size:13px;">(live, annualized — green = selected to harvest)</span></h2>
+  <h2>Funding board <span class="muted" style="font-size:13px;">(live, annualized - green = selected to harvest)</span></h2>
   <div class="table-wrap">
     <table class="data"><thead><tr>
       <th>Coin</th><th class="num">Funding (8h)</th><th class="num">Funding APR</th><th class="num">Mark</th><th>Harvesting</th>

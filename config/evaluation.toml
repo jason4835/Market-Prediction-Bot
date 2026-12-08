@@ -1,0 +1,31 @@
+index = "QQQ"
+bond = "IEF"
+benchmark = "SPY"
+cash_proxy = "BIL"
+yield_symbol = "^IRX"
+
+train_start = "2004-01-01"
+val_start = "2012-01-01"
+test_start = "2016-01-01"
+
+commission_bps = 5.0
+slippage_bps = 2.0
+borrow_spread = 0.01
+
+sma_windows = [100, 150, 200]
+vol_targets = [0.10, 0.15, 0.20]
+vol_caps = [1.0, 1.5, 2.0]
+vol_window = 21
+rebalance_every = 5
+
+alphas = [0.1, 1.0, 10.0, 100.0]
+horizon = 5
+min_train_samples = 104
+refit_every = 13
+
+random_seed = 0
+random_paths = 50
+
+price_dir = "data/prices"
+figure_dir = "docs/figures"
+results_path = "docs/results.json"

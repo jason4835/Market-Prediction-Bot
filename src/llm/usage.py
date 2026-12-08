@@ -1,14 +1,6 @@
-"""LLM call wrapper with usage tracking, cost estimation, and daily budget.
-
-Every Claude call in the app goes through `track_messages_create()` so we
-get a row in `llm_usage` for both successes and failures. Costs are derived
-from configurable per-million-token rates in BotSettings.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -22,19 +14,18 @@ log = get_logger(__name__)
 
 
 class BudgetExceeded(RuntimeError):
-    """Raised when block_llm_when_budget_exceeded is on and today's spend
-    would push us over daily_llm_budget."""
+    pass
 
 
 def _today_window() -> tuple[datetime, datetime]:
     start = local_now().replace(hour=0, minute=0, second=0, microsecond=0)
-    return start, start + timedelta(days=1)
+    return (start, start + timedelta(days=1))
 
 
 def _cost_settings(db: Session) -> tuple[float, float, float, bool]:
     row = db.scalar(select(BotSettings).limit(1))
     if row is None:
-        return 3.0, 15.0, 2.0, False
+        return (3.0, 15.0, 2.0, False)
     return (
         float(row.input_cost_per_million_tokens),
         float(row.output_cost_per_million_tokens),
@@ -44,7 +35,7 @@ def _cost_settings(db: Session) -> tuple[float, float, float, bool]:
 
 
 def estimate_cost(input_tokens: int, output_tokens: int, in_rate: float, out_rate: float) -> float:
-    return (input_tokens / 1_000_000) * in_rate + (output_tokens / 1_000_000) * out_rate
+    return input_tokens / 1000000 * in_rate + output_tokens / 1000000 * out_rate
 
 
 def today_spend() -> float:
@@ -59,8 +50,6 @@ def today_spend() -> float:
 
 
 def check_budget_or_raise() -> None:
-    """Called before a paid call. Raises BudgetExceeded if blocking is on
-    and today's spend is already past the budget."""
     with session_scope() as db:
         in_rate, out_rate, budget, block = _cost_settings(db)
     if not block:
@@ -68,8 +57,7 @@ def check_budget_or_raise() -> None:
     spent = today_spend()
     if spent >= budget:
         raise BudgetExceeded(
-            f"Daily LLM budget reached: ${spent:.4f} / ${budget:.2f}. "
-            f"Disable block_llm_when_budget_exceeded to override."
+            f"Daily LLM budget reached: ${spent:.4f} / ${budget:.2f}. Disable block_llm_when_budget_exceeded to override."
         )
 
 
@@ -80,9 +68,9 @@ def _log_usage(
     input_tokens: int,
     output_tokens: int,
     success: bool,
-    error_message: Optional[str] = None,
-    market_id: Optional[int] = None,
-    prediction_id: Optional[int] = None,
+    error_message: str | None = None,
+    market_id: int | None = None,
+    prediction_id: int | None = None,
 ) -> None:
     try:
         with session_scope() as db:
@@ -98,7 +86,7 @@ def _log_usage(
                     total_tokens=input_tokens + output_tokens,
                     estimated_cost=cost,
                     success=success,
-                    error_message=(error_message[:1000] if error_message else None),
+                    error_message=error_message[:1000] if error_message else None,
                     market_id=market_id,
                     prediction_id=prediction_id,
                 )
@@ -112,15 +100,10 @@ def track_messages_create(
     *,
     model: str,
     operation: str,
-    market_id: Optional[int] = None,
-    prediction_id: Optional[int] = None,
+    market_id: int | None = None,
+    prediction_id: int | None = None,
     **kwargs,
 ):
-    """Wrap `client.messages.create(**kwargs)` with usage logging + budget gate.
-
-    Returns the raw anthropic response on success. Re-raises on failure
-    (after logging a usage row marked success=False).
-    """
     check_budget_or_raise()
     try:
         msg = client.messages.create(model=model, **kwargs)

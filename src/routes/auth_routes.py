@@ -39,12 +39,18 @@ def login(
         form = LoginForm(email=email, password=password)
     except ValidationError:
         return templates.TemplateResponse(
-            request, "login.html", {"error": "Invalid email or password."}, status_code=400
+            request,
+            "login.html",
+            {"error": "Invalid email or password."},
+            status_code=400,
         )
     user = authenticate(db, form.email, form.password)
     if user is None:
         return templates.TemplateResponse(
-            request, "login.html", {"error": "Invalid email or password."}, status_code=401
+            request,
+            "login.html",
+            {"error": "Invalid email or password."},
+            status_code=401,
         )
     login_user(request, user)
     touch_last_login(db, user)
