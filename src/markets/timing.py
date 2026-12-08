@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 
@@ -9,7 +10,17 @@ def parse_time(value: Any) -> dt.datetime | None:
         return None
     if isinstance(value, (int, float)):
         return dt.datetime.fromtimestamp(float(value), tz=dt.UTC)
-    text = str(value).strip().replace("Z", "+00:00")
+    text = str(value).strip()
+    if ("," in text and "GMT" in text) or text.endswith(" UTC") or text.endswith("UTC"):
+        try:
+            parsed = parsedate_to_datetime(text)
+        except (TypeError, ValueError, IndexError):
+            parsed = None
+        if parsed is not None:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.UTC)
+            return parsed.astimezone(dt.UTC)
+    text = text.replace("Z", "+00:00")
     if " " in text and "T" not in text:
         text = text.replace(" ", "T", 1)
     try:

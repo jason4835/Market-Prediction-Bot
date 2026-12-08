@@ -16,9 +16,14 @@ from src.markets.score import (
     paired_bootstrap_difference,
 )
 from src.markets.timing import parse_time
+from src.prediction.calibration import compute_trust_weight
 
 
-def run_market_study(records: list[dict[str, Any]], config: MarketStudyConfig) -> dict[str, Any]:
+def run_market_study(
+    records: list[dict[str, Any]],
+    config: MarketStudyConfig,
+    llm_forecasts: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     usable = [row for row in records if _complete(row)]
     post, gray = _split(usable, config)
     market_probs = np.array([float(row["yes_price"]) for row in post], dtype=float)
@@ -43,6 +48,9 @@ def run_market_study(records: list[dict[str, Any]], config: MarketStudyConfig) -
         "belief",
         config,
     )
+    claude_rows = _claude_rows(post, llm_forecasts or [], config)
+    claude_block = _claude_block(claude_rows, llm_forecasts or [], config)
+    kelly_claude = _kelly(claude_rows, "shrunk_probability", config)
     return {
         "protocol": {
             "horizon_hours": config.horizon_hours,
@@ -63,7 +71,7 @@ def run_market_study(records: list[dict[str, Any]], config: MarketStudyConfig) -
             "training_data_cutoff": config.training_data_cutoff.isoformat(),
             "model_id": config.model_id,
             "price_rule": "last quote at or before resolution minus horizon, and not older than max_price_age_hours",
-            "llm": "not called; ANTHROPIC_API_KEY was not set and no forecast cache was supplied",
+            "llm": _llm_note(llm_forecasts),
         },
         "dataset": {
             "n": len(usable),
@@ -88,10 +96,12 @@ def run_market_study(records: list[dict[str, Any]], config: MarketStudyConfig) -
             "coin_decomposition": murphy_decomposition(half, outcomes),
         },
         "logistic": model_block,
+        "claude": claude_block,
         "kelly": {
             "note": "Trades use the shrunk probability, the ask or the no-side ask, the taker fee, and the bot's min edge, quarter Kelly, and 5 percent position cap. The coin-flip book uses the same quotes and rules with probability 0.5. Trusting the market means not trading.",
             "logistic_shrunk": kelly_model,
             "coin_flip": kelly_half,
+            "claude_shrunk": kelly_claude,
             "trust_market_final_bankroll": 1.0,
         },
         "curves": {
@@ -101,8 +111,97 @@ def run_market_study(records: list[dict[str, Any]], config: MarketStudyConfig) -
             "logistic_outcomes": [int(row["outcome"]) for row in model_rows],
             "kelly_logistic": kelly_model["equity"],
             "kelly_coin": kelly_half["equity"],
+            "kelly_claude": kelly_claude["equity"],
+            "claude_probabilities": [float(row["model_probability"]) for row in claude_rows],
+            "claude_outcomes": [int(row["outcome"]) for row in claude_rows],
         },
     }
+
+
+def _llm_note(forecasts: list[dict[str, Any]] | None) -> str:
+    if not forecasts:
+        return "not called; no forecast cache was supplied"
+    scored = [row for row in forecasts if "probability" in row]
+    if not scored:
+        return "cache present but no probabilities"
+    return "scored from the cached Claude outputs"
+
+
+def _claude_rows(
+    records: list[dict[str, Any]], forecasts: list[dict[str, Any]], config: MarketStudyConfig
+) -> list[dict[str, Any]]:
+    by_id = {str(item["id"]): item for item in forecasts if "probability" in item}
+    joined = []
+    for row in records:
+        forecast = by_id.get(str(row["id"]))
+        if forecast is None:
+            continue
+        joined.append(
+            {
+                **row,
+                "claude_probability": float(forecast["probability"]),
+                "claude_confidence": float(forecast.get("confidence") or config.confidence),
+            }
+        )
+    joined.sort(key=lambda row: str(row["forecast_time"]))
+    shrunk: list[dict[str, Any]] = []
+    for index, row in enumerate(joined):
+        history = [
+            past
+            for past in joined[:index]
+            if str(past["resolution_time"]) < str(row["forecast_time"])
+        ]
+        same = [past for past in history if str(past["category"]) == str(row["category"])]
+        if same:
+            brier = float(
+                np.mean(
+                    [
+                        (float(past["claude_probability"]) - int(past["outcome"])) ** 2
+                        for past in same
+                    ]
+                )
+            )
+            n_resolved = len(same)
+        else:
+            brier = 0.25
+            n_resolved = 0
+        trust = compute_trust_weight(
+            category=str(row["category"]),
+            confidence=float(row["claude_confidence"]),
+            n_resolved=n_resolved,
+            category_brier=brier,
+            base_trust=config.base_trust,
+            max_trust=config.max_trust,
+            sample_k=config.trust_sample_k,
+        )
+        market = float(row["yes_price"])
+        raw = float(row["claude_probability"])
+        stamped = dict(row)
+        stamped["model_probability"] = raw
+        stamped["shrunk_probability"] = float(
+            min(1.0, max(0.0, trust * raw + (1.0 - trust) * market))
+        )
+        stamped["trust_weight"] = float(trust)
+        shrunk.append(stamped)
+    return shrunk
+
+
+def _claude_block(
+    rows: list[dict[str, Any]], forecasts: list[dict[str, Any]], config: MarketStudyConfig
+) -> dict[str, Any]:
+    with_articles = sum(
+        1 for item in forecasts if item.get("had_articles") and "probability" in item
+    )
+    without_articles = sum(
+        1 for item in forecasts if not item.get("had_articles") and "probability" in item
+    )
+    errors = sum(1 for item in forecasts if "probability" not in item)
+    block = _model_block(rows, config)
+    block["n_with_articles"] = with_articles
+    block["n_without_articles"] = without_articles
+    block["n_errors"] = errors
+    block["article_source"] = "google_news_rss filtered by published_before"
+    return block
 
 
 def _model_block(rows: list[dict[str, Any]], config: MarketStudyConfig) -> dict[str, Any]:

@@ -4,7 +4,7 @@ Paper-trading research code. Nothing here sends an order.
 
 The repository has two parts, and they should not be confused.
 
-The FastAPI app scans Kalshi and Polymarket, drafts research from RSS and ESPN, asks an LLM for a probability, sizes a paper trade with fractional Kelly, and keeps a dashboard. Claude was not called in the resolved-contract study below, because there is no API key here, so that study does not measure the LLM. The dashboard is still not evidence that Claude beats the market.
+The FastAPI app scans Kalshi and Polymarket, drafts research from RSS and ESPN, asks Claude for a probability, sizes a paper trade with fractional Kelly, and keeps a dashboard. The resolved-contract section below is that Claude call, scored on contracts that settled after the model's training-data cutoff.
 
 The part that is measured is a locked study of liquid ETFs. It asks whether a pre-registered trend and volatility rule, or a weekly ridge regression, beats simple baselines on QQQ after costs on data that was not used to choose parameters. It does not.
 
@@ -54,43 +54,44 @@ The prediction scatter is the point of the model section. Forecasts sit near zer
 
 ## Resolved contracts
 
-The ETF study does not say whether the prediction-market bot is any good. This section is that question, with one hard limit: the bot's probability is a call to `claude-sonnet-4-6`, and this environment has no `ANTHROPIC_API_KEY`. No Claude call was made, and no model output was invented or cached. The numbers below are not a Claude-versus-market result.
+The bot's probability is one call to `claude-sonnet-4-6`, the model in `config/markets.toml` and the app default. All 82 contracts that resolved after the January 2026 training-data cutoff were scored. Each prompt is the same template the app uses (`prompts/probability_estimation_prompt.md`), filled with the question, the yes price at the forecast time, and a brief. Outputs and a SHA-256 of each prompt are in `data/markets/llm_forecasts.json`. Rescoring does not call the API.
 
-What was scored, from public Kalshi and Polymarket data cached in `data/markets/resolved.json`:
+Live RSS feeds cannot be rewound, so the brief is not a replay of the app's Reuters and BBC feeds. For each contract a Google News RSS query is limited to the 14 days before the forecast, and `published_before` drops anything dated after the forecast time or missing a date. That is the same filter the tests cover. 77 contracts had at least one dated article. 5 had none, and those prompts contain only the question and the price, plus the app's "no articles" brief. No ESPN scoreboard was used. A live scoreboard would be the score after the game, which is leakage.
 
-- 96 resolved binary contracts. 58 are Kalshi and 38 are Polymarket. Resolutions run from 2025-08-01 through 2026-12-07.
-- The forecast time is 24 hours before resolution. The price is the last quote at or before that time, and it has to be less than 48 hours old. Prints after the forecast time are ignored.
-- Contracts are kept only when that price is between 0.05 and 0.95 and volume is at least 500. One contract is kept per event, the highest-volume one, and at most 40 per category.
-- Kalshi prices are the bid/ask midpoint when the spread is at most 10 cents, otherwise the last trade with a 1 cent half-spread assumed around it. Polymarket's history endpoint returns trades, not a book, so every Polymarket row uses that same 1 cent half-spread. The source of each row is in the cache.
-- Anthropic lists a reliable knowledge cutoff of August 2025 for `claude-sonnet-4-6` and a training-data cutoff of January 2026. Of the 96 contracts, 14 resolved from 2025-08-01 through 2026-01-31, inside that training window, and 82 resolved from 2026-02-06 through 2026-12-07, after it. The headline table uses the 82. The 14 are used only as earlier training rows for the logistic model. Because Claude was not called, the cutoff does not change any probability in this section. It would be the split to use if a key is added later.
-
-On those 82 contracts the market price is a better probability than 50 percent.
+The other sample rules are unchanged. 96 contracts are cached, 58 Kalshi and 38 Polymarket, from 2025-08-01 through 2026-12-07. The price is the last quote at or before 24 hours before resolution, no older than 48 hours, between 0.05 and 0.95, volume at least 500, one contract per event. Anthropic's reliable knowledge cutoff for this model is August 2025, and the training-data cutoff is January 2026. 14 cached contracts fall inside that window and were not sent to Claude. The 82 that were sent resolved from 2026-02-06 through 2026-12-07. Categories: weather 37, other 17, politics 11, sports 8, macro 7, breaking news 2. Sources: Kalshi 58, Polymarket 24.
 
 | Forecast | Contracts | Brier | Log loss |
 | --- | ---: | ---: | ---: |
+| Claude raw | 82 | 0.195 | 0.571 |
 | Market price, 24 hours before resolution | 82 | 0.199 | 0.578 |
 | Constant 50 percent | 82 | 0.250 | 0.693 |
+| Claude shrunk toward the market | 82 | 0.197 | |
 
-Market Brier minus coin Brier is -0.051. A paired bootstrap with 2,000 resamples has a 95 percent interval of -0.093 to -0.006. The interval is entirely below zero, so the market beats a coin on this sample. Murphy's decomposition of the market, in 10 bins, is uncertainty 0.243, resolution 0.068, reliability 0.017.
+Claude minus market Brier is -0.0036. A paired bootstrap of 2,000 resamples has a 95 percent interval of -0.021 to +0.009. The interval includes zero. The point estimate is a small improvement, and this sample does not show that Claude beats the market. Market minus coin is -0.051, interval -0.093 to -0.006, so the market does beat 50 percent. Claude's 10-bin decomposition is uncertainty 0.243, resolution 0.071, reliability 0.017.
 
-Categories in the 82: weather 37, other 17, politics 11, sports 8, macro 7, breaking news 2. Sources: Kalshi 58, Polymarket 24. Weather is daily city-temperature contracts, and several sports rows are different games in the same week. The bootstrap treats every contract as independent, so the interval is narrower than a cluster bootstrap would be.
+Weather is 37 of the 82. Those city-temperature contracts are correlated across days, and some sports rows sit in the same week. The bootstrap treats every contract as independent, so the interval is narrower than a cluster bootstrap would be.
 
-A walk-forward logistic regression is included because it can be run with no API key. It is not the bot. At each contract it is fit only on contracts that had already resolved, using the logit of the price, log volume, and category. The penalty is fixed at 1. It does not beat the market. On the 56 post-cutoff contracts with at least 40 earlier resolutions, its Brier is 0.231 against the market's 0.196 on the same rows. The difference, model minus market, is +0.035, with a 95 percent interval of -0.010 to +0.076. Log loss is 0.655 against the market's 0.573. The interval includes zero and the point estimate is worse than the market.
+The blend uses the bot's trust rule. Base trust is 0.35, max trust is 0.85, and the sample constant is 20. Trust for a category uses only Claude forecasts whose contracts had already resolved, and Claude's own confidence. Mean confidence was 0.27 and mean trust was 0.26, so the betting probability stays close to the market. That is why the shrunk Brier is 0.197.
 
-The bot's sizing rule was then applied to that logistic probability, not to a Claude probability. With no track record the trust weight starts at 0.35 times a confidence factor of 0.75, so the probability that is allowed to bet is pulled most of the way back to the market. Mean trust on the 56 was 0.28, and the shrunk probabilities have Brier 0.196, the same as the market to three digits. Quarter Kelly, a 4 percent minimum edge, and a 5 percent position cap, charged at the ask and with Kalshi's July 2026 taker fee `round up(0.07 * contracts * price * (1 - price))`, still placed 29 trades. Six won. The paper bankroll finished at 0.89, a loss of 10.7 percent, with a worst drawdown of -34.9 percent. The same rules with a probability of 0.5 finished at 0.86 after 50 trades. Not trading, which is what "trust the market" means when your probability equals the price, stays at 1.00. On this sample the sizing rule did not add value over doing nothing.
+Quarter Kelly, a 4 percent minimum edge, and a 5 percent position cap, charged at the ask, then placed 2 trades. One won. The paper bankroll finished at 1.13, with a worst drawdown of -3.2 percent. Two trades is not evidence of an edge. Kalshi rows pay the July 2026 taker fee `round up(0.07 * contracts * price * (1 - price))`. Polymarket rows pay no fee in this cache and an assumed 1 cent half-spread, because the history endpoint returns trades. The same rules on the earlier logistic signal still finish at 0.89 after 29 trades, and a probability of 0.5 finishes at 0.86 after 50 trades. Not trading stays at 1.00.
 
-![Reliability of the market price and the walk-forward logistic](docs/figures/market_calibration.png)
+The API log for the 82 successful calls is 48,789 input tokens and 27,134 output tokens. At the published Sonnet 4.6 rates of $3 and $15 per million, that is about $0.55. No retry was needed. An earlier pass of 82 attempts failed in the local database before any HTTP request and was not billed. The cache field `api_calls` counts both.
+
+![Reliability of Claude, the market price, and the logistic](docs/figures/market_calibration.png)
 
 ![Brier differences with paired bootstrap intervals](docs/figures/market_brier_difference.png)
 
-![Paper bankroll for the shrunk logistic, a coin-flip belief, and no trading](docs/figures/market_kelly_pnl.png)
+![Paper bankroll after fees and the spread](docs/figures/market_kelly_pnl.png)
 
 ```bash
 python -m src.markets
 python -m src.markets --refresh
+python -m src.markets --claude
 ```
 
-The first command scores the cached contracts and rewrites `docs/market_results.json` and the three figures. `--refresh` downloads from Kalshi and Polymarket again. Research items passed to a future LLM call have to carry a `published` timestamp at or before the forecast time. Undated items and anything later are dropped. That filter is tested. It was not used to build a brief here, because there was no model call to attach a brief to.
+The first command scores the cached prices and the cached Claude outputs. `--refresh` redownloads contracts. `--claude` calls the API only for prompts whose hash is not already in the cache.
+
+The logistic regression from the previous pass is still in `docs/market_results.json`. It is not the bot. On 56 post-cutoff contracts its Brier is 0.231 against the market's 0.196, difference +0.035, interval -0.010 to +0.076.
 
 ## How the test is built
 
@@ -183,7 +184,7 @@ src/risk/           fractional Kelly and account limits
 src/paper_trading/  prediction-market paper fills and scorekeeping
 config/evaluation.toml
 data/prices/        cached adjusted closes used by the ETF study
-data/markets/       cached resolved contracts and pre-resolution prices
+data/markets/       resolved contracts, pre-resolution prices, and cached Claude outputs
 docs/figures/       charts committed from both studies
 docs/results.json   ETF metrics, grid, and curves
 docs/market_results.json  resolved-contract metrics
@@ -196,8 +197,9 @@ docs/market_results.json  resolved-contract metrics
 - QQQ, SPY, and IEF are today's tickers. That is mild survivorship bias for this particular set, and it is still bias.
 - Fills are the next close, not the next open, and 7 bps round-trip-per-unit is an assumption for liquid ETFs, not a measured spread or market-impact model.
 - The ridge model has no edge against a forecast of zero. Publishing its coefficients is documentation of a negative result, not a feature-importance discovery.
-- Claude was not scored. There is no `ANTHROPIC_API_KEY` in this environment, so `src/prediction/probability_estimator.py` was not called and no forecast cache was written. The resolved-contract section answers a narrower question: the market versus 50 percent, and a leakage-safe logistic regression that is not the bot. Adding a key and caching Claude's outputs, with articles dated before the forecast, is the missing piece.
-- The resolved-contract bootstrap treats contracts as independent. Weather days and games in the same week are not. The interval is too narrow for that reason. Weather is 37 of the 82 post-cutoff contracts.
+- Claude's edge over the market on these 82 contracts is smaller than the bootstrap noise. Weather is 37 of the 82, and those contracts are correlated, so the interval is too narrow. Two Kelly trades are not a track record.
+- Google News RSS is a stand-in for the live Reuters and BBC feeds, which cannot be rewound. Five contracts had no dated article. Claude still saw the market price, which is what the app prompt does, so part of the score is agreement with the market rather than independent information.
+- The resolved-contract bootstrap treats contracts as independent. Weather days and games in the same week are not. The interval is too narrow for that reason.
 - Polymarket rows use an assumed 1 cent half-spread because the history endpoint returns trades. Kalshi fees use the July 2026 taker schedule, multiplier 0.07, including on Polymarket rows only when their stored multiplier is that value. Polymarket rows in this cache use a fee multiplier of 0 and pay the assumed spread instead.
 - The prediction-market bot's in-app Brier score, once paper trades close, still infers the outcome from the sign of PnL rather than from the exchange settlement. The resolved-contract study uses the settlement.
 - The prediction-market metrics page used to call mean closed-trade PnL over its standard deviation a Sharpe ratio. The card is now "PnL mean/std". It is not an annualized return Sharpe.

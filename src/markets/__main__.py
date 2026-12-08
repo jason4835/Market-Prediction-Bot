@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from src.markets.claude_forecast import forecast_claude
 from src.markets.config import load_market_config
 from src.markets.fetch import fetch_resolved
 from src.markets.plots import save_market_figures
@@ -20,6 +21,7 @@ def main() -> None:
     )
     parser.add_argument("--config", default="config/markets.toml")
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--claude", action="store_true")
     args = parser.parse_args()
     config = load_market_config(Path(args.config))
     if args.refresh or not config.cache_path.exists():
@@ -28,7 +30,14 @@ def main() -> None:
         config.cache_path.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
     else:
         rows = json.loads(config.cache_path.read_text(encoding="utf-8"))
-    result = run_market_study(rows, config)
+    if args.claude:
+        forecast_claude(rows, config)
+    llm_rows: list[dict[str, Any]] = []
+    if config.llm_cache_path.exists():
+        llm_rows = list(
+            json.loads(config.llm_cache_path.read_text(encoding="utf-8")).get("forecasts") or []
+        )
+    result = run_market_study(rows, config, llm_rows)
     payload = _convert(result)
     config.results_path.parent.mkdir(parents=True, exist_ok=True)
     config.results_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -51,6 +60,12 @@ def main() -> None:
                 "kelly_logistic": kelly["logistic_shrunk"]["final_bankroll"],
                 "kelly_trades": kelly["logistic_shrunk"]["n_trades"],
                 "kelly_coin": kelly["coin_flip"]["final_bankroll"],
+                "claude_n": payload["claude"].get("n"),
+                "claude_brier": payload["claude"].get("brier"),
+                "claude_with_articles": payload["claude"].get("n_with_articles"),
+                "claude_without_articles": payload["claude"].get("n_without_articles"),
+                "kelly_claude": kelly["claude_shrunk"]["final_bankroll"],
+                "kelly_claude_trades": kelly["claude_shrunk"]["n_trades"],
             },
             indent=2,
         )

@@ -1,5 +1,6 @@
 .env
 .env.local
+uploads/
 data/*.db
 data/*.sqlite
 __pycache__/

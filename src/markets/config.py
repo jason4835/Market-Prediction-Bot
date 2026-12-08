@@ -20,6 +20,8 @@ class MarketStudyConfig:
     min_edge: float
     kelly_fraction: float
     base_trust: float
+    max_trust: float
+    trust_sample_k: float
     confidence: float
     max_position_pct: float
     reliable_knowledge_cutoff: dt.date
@@ -35,6 +37,7 @@ class MarketStudyConfig:
     max_per_category: int
     kalshi_series: tuple[str, ...]
     cache_path: Path
+    llm_cache_path: Path
     results_path: Path
     figure_dir: Path
     model_id: str
@@ -57,6 +60,8 @@ def load_market_config(path: Path | None = None) -> MarketStudyConfig:
         min_edge=float(payload["min_edge"]),
         kelly_fraction=float(payload["kelly_fraction"]),
         base_trust=float(payload["base_trust"]),
+        max_trust=float(payload["max_trust"]),
+        trust_sample_k=float(payload["trust_sample_k"]),
         confidence=float(payload["confidence"]),
         max_position_pct=float(payload["max_position_pct"]),
         reliable_knowledge_cutoff=dt.date.fromisoformat(payload["reliable_knowledge_cutoff"]),
@@ -72,6 +77,7 @@ def load_market_config(path: Path | None = None) -> MarketStudyConfig:
         max_per_category=int(payload["max_per_category"]),
         kalshi_series=tuple(str(item) for item in payload["kalshi_series"]),
         cache_path=root / str(payload["cache_path"]),
+        llm_cache_path=root / str(payload["llm_cache_path"]),
         results_path=root / str(payload["results_path"]),
         figure_dir=root / str(payload["figure_dir"]),
         model_id=str(payload["model_id"]),

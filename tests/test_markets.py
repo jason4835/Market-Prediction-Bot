@@ -132,6 +132,16 @@ def test_pnl_mean_over_std_is_not_annualized() -> None:
     assert pnl_mean_over_std([1.0, 3.0]) == pytest.approx(2.0 / np.std([1.0, 3.0], ddof=1))
 
 
+def test_rfc822_dates_respect_the_forecast_clock() -> None:
+    forecast = dt.datetime(2026, 2, 6, 12, tzinfo=dt.UTC)
+    items = [
+        {"title": "before", "published": "Fri, 06 Feb 2026 08:00:00 GMT"},
+        {"title": "after", "published": "Fri, 06 Feb 2026 18:00:00 GMT"},
+    ]
+    kept = [item["title"] for item in published_before(items, forecast)]
+    assert kept == ["before"]
+
+
 def test_cached_contracts_use_a_price_from_before_the_forecast() -> None:
     from pathlib import Path
 

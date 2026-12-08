@@ -42,6 +42,9 @@ def _calibration(result: dict[str, object], path: Path) -> Path:
     logistic = result["logistic"]
     if isinstance(logistic, dict) and logistic.get("n"):
         _draw_bins(ax, logistic.get("calibration"), "Walk-forward logistic", "#1d4e89")
+    claude = result.get("claude")
+    if isinstance(claude, dict) and claude.get("n"):
+        _draw_bins(ax, claude.get("calibration"), "Claude", "#0f6f4a")
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.set_xlabel("Predicted probability")
@@ -87,9 +90,18 @@ def _brier(result: dict[str, object], path: Path) -> Path:
         diffs.append(float(block["difference"]))
         lows.append(float(block["low"]))
         highs.append(float(block["high"]))
+    claude = result.get("claude")
+    if isinstance(claude, dict) and claude.get("n"):
+        block = claude["brier_difference_model_minus_market"]
+        assert isinstance(block, dict)
+        labels.append("Claude minus market")
+        diffs.append(float(block["difference"]))
+        lows.append(float(block["low"]))
+        highs.append(float(block["high"]))
     xpos = np.arange(len(labels))
     yerr = np.vstack([np.array(diffs) - np.array(lows), np.array(highs) - np.array(diffs)])
-    ax.bar(xpos, diffs, color=["#8a8f98", "#1d4e89"][: len(labels)], width=0.55)
+    colors = ["#8a8f98", "#1d4e89", "#0f6f4a"]
+    ax.bar(xpos, diffs, color=colors[: len(labels)], width=0.55)
     ax.errorbar(xpos, diffs, yerr=yerr, fmt="none", ecolor="#222222", capsize=6, linewidth=1.2)
     ax.axhline(0.0, color="#222222", linewidth=0.8)
     ax.set_xticks(xpos, labels)
@@ -110,8 +122,17 @@ def _pnl(result: dict[str, object], path: Path) -> Path:
     coin = kelly["coin_flip"]
     assert isinstance(logistic, dict) and isinstance(coin, dict)
     ax.plot(
-        logistic["equity"], color="#1d4e89", linewidth=1.7, label="Logistic, shrunk, quarter Kelly"
+        logistic["equity"], color="#1d4e89", linewidth=1.5, label="Logistic, shrunk, quarter Kelly"
     )
+    claude = kelly.get("claude_shrunk")
+    if (
+        isinstance(claude, dict)
+        and isinstance(claude.get("equity"), list)
+        and len(claude["equity"]) > 1
+    ):
+        ax.plot(
+            claude["equity"], color="#0f6f4a", linewidth=1.7, label="Claude, shrunk, quarter Kelly"
+        )
     ax.plot(coin["equity"], color="#b08900", linewidth=1.4, label="Coin flip, same costs and Kelly")
     ax.axhline(1.0, color="#8a8f98", linewidth=1.2, label="Trust the market, no trade")
     ax.set_xlabel("Contracts in forecast-time order")

@@ -50,9 +50,28 @@ def _parse(text: str) -> PredictionResult:
     return PredictionResult(**data)
 
 
-def estimate(
-    market: Market, brief: ResearchBrief, historical_context: str | None = None
-) -> PredictionResult:
+def render_estimate_prompt(
+    question: str, yes_price: float, brief_text: str, historical_context: str = "(none)"
+) -> str:
+    template = _load_prompt()
+    return (
+        template.replace("{question}", question)
+        .replace("{yes_price}", f"{yes_price:.4f}")
+        .replace("{brief}", brief_text)
+        .replace("{historical_context}", historical_context)
+    )
+
+
+def _usage(msg) -> tuple[int, int]:
+    usage = getattr(msg, "usage", None)
+    if usage is None:
+        return 0, 0
+    return int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+
+
+def complete_estimate(
+    user_msg: str, model: str | None = None
+) -> tuple[PredictionResult, int, int, int]:
     settings = get_settings()
     if not settings.ANTHROPIC_API_KEY:
         raise RuntimeError(
@@ -62,47 +81,59 @@ def estimate(
         import anthropic
     except Exception as exc:
         raise RuntimeError(f"anthropic SDK not available: {exc}") from exc
+    chosen = model or settings.ANTHROPIC_MODEL
+    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    from src.llm.usage import track_messages_create
+
+    msg = track_messages_create(
+        client,
+        model=chosen,
+        operation="probability_prediction",
+        max_tokens=800,
+        messages=[{"role": "user", "content": user_msg}],
+    )
+    calls = 1
+    input_tokens, output_tokens = _usage(msg)
+    try:
+        return _parse(_extract_text(msg)), input_tokens, output_tokens, calls
+    except (json.JSONDecodeError, ValidationError) as exc:
+        log.warning("Prediction JSON invalid, retrying once: %s", exc)
+        retry = track_messages_create(
+            client,
+            model=chosen,
+            operation="json_retry",
+            max_tokens=800,
+            messages=[
+                {"role": "user", "content": user_msg},
+                {
+                    "role": "user",
+                    "content": "Your previous reply was not valid JSON. Respond ONLY with a single JSON object matching the schema. No prose, no code fences.",
+                },
+            ],
+        )
+        calls = 2
+        extra_in, extra_out = _usage(retry)
+        try:
+            parsed = _parse(_extract_text(retry))
+        except Exception as exc2:
+            log.exception("Prediction retry failed")
+            raise RuntimeError(
+                f"LLM returned malformed JSON twice: {type(exc2).__name__}"
+            ) from exc2
+        return parsed, input_tokens + extra_in, output_tokens + extra_out, calls
+
+
+def estimate(
+    market: Market, brief: ResearchBrief, historical_context: str | None = None
+) -> PredictionResult:
     brief_text = (
         f"summary: {brief.summary}\nbull: {brief.bull_narrative}\nbear: {brief.bear_narrative}"
     )
-    template = _load_prompt()
-    user_msg = (
-        template.replace("{question}", market.question)
-        .replace("{yes_price}", f"{market.yes_price:.4f}")
-        .replace("{brief}", brief_text)
-        .replace("{historical_context}", historical_context or "(none)")
+    user_msg = render_estimate_prompt(
+        market.question,
+        float(market.yes_price),
+        brief_text,
+        historical_context or "(none)",
     )
-    from src.llm.usage import track_messages_create
-
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-    try:
-        msg = track_messages_create(
-            client,
-            model=settings.ANTHROPIC_MODEL,
-            operation="probability_prediction",
-            market_id=market.id,
-            max_tokens=800,
-            messages=[{"role": "user", "content": user_msg}],
-        )
-        return _parse(_extract_text(msg))
-    except (json.JSONDecodeError, ValidationError) as exc:
-        log.warning("Prediction JSON invalid, retrying once: %s", exc)
-        try:
-            msg = track_messages_create(
-                client,
-                model=settings.ANTHROPIC_MODEL,
-                operation="json_retry",
-                market_id=market.id,
-                max_tokens=800,
-                messages=[
-                    {"role": "user", "content": user_msg},
-                    {
-                        "role": "user",
-                        "content": "Your previous reply was not valid JSON. Respond ONLY with a single JSON object matching the schema. No prose, no code fences.",
-                    },
-                ],
-            )
-            return _parse(_extract_text(msg))
-        except Exception as exc2:
-            log.exception("Prediction retry failed: %s", exc2)
-            raise RuntimeError(f"LLM returned malformed JSON twice: {exc2}") from exc2
+    parsed, _input_tokens, _output_tokens, _calls = complete_estimate(user_msg)
+    return parsed
