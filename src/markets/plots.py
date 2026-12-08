@@ -11,11 +11,16 @@ import numpy as np
 
 def save_market_figures(result: dict[str, object], figure_dir: Path) -> list[Path]:
     figure_dir.mkdir(parents=True, exist_ok=True)
-    return [
+    paths = [
         _calibration(result, figure_dir / "market_calibration.png"),
         _brier(result, figure_dir / "market_brier_difference.png"),
         _pnl(result, figure_dir / "market_kelly_pnl.png"),
     ]
+    study = result.get("forecast_study")
+    if isinstance(study, dict) and isinstance(study.get("arms"), dict):
+        paths.append(_arm_calibration(study, figure_dir / "market_arm_calibration.png"))
+        paths.append(_arm_brier(study, figure_dir / "market_arm_brier.png"))
+    return paths
 
 
 def _style() -> None:
@@ -107,6 +112,74 @@ def _brier(result: dict[str, object], path: Path) -> Path:
     ax.set_xticks(xpos, labels)
     ax.set_ylabel("Brier difference (negative is better)")
     ax.set_title("Paired bootstrap 95 percent interval")
+    fig.tight_layout()
+    fig.savefig(path, dpi=140)
+    plt.close(fig)
+    return path
+
+
+def _arm_calibration(study: dict[str, object], path: Path) -> Path:
+    _style()
+    arms = study.get("arms")
+    assert isinstance(arms, dict)
+    names = [name for name, block in arms.items() if isinstance(block, dict) and block.get("n")]
+    if not names:
+        fig, ax = plt.subplots(figsize=(6, 3))
+        ax.set_axis_off()
+        ax.set_title("No common-sample arm yet")
+        fig.savefig(path, dpi=140)
+        plt.close(fig)
+        return path
+    cols = 3
+    rows = int(np.ceil(len(names) / cols))
+    fig, axes = plt.subplots(rows, cols, figsize=(4.2 * cols, 3.8 * rows), squeeze=False)
+    flat = list(axes.ravel())
+    for ax, name in zip(flat, names, strict=False):
+        block = arms[name]
+        assert isinstance(block, dict)
+        ax.plot([0, 1], [0, 1], color="#c4491d", linewidth=1.0)
+        _draw_bins(ax, block.get("calibration"), name, "#0f6f4a")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.set_title(name)
+        ax.legend(frameon=False, fontsize=8)
+    for ax in flat[len(names) :]:
+        ax.set_axis_off()
+    fig.suptitle("Calibration by prompt arm, common contracts")
+    fig.tight_layout()
+    fig.savefig(path, dpi=140)
+    plt.close(fig)
+    return path
+
+
+def _arm_brier(study: dict[str, object], path: Path) -> Path:
+    _style()
+    arms = study.get("arms")
+    assert isinstance(arms, dict)
+    labels = []
+    diffs = []
+    lows = []
+    highs = []
+    for name, block in arms.items():
+        if not isinstance(block, dict) or not block.get("n"):
+            continue
+        gap = block.get("vs_market")
+        if not isinstance(gap, dict):
+            continue
+        labels.append(name)
+        diffs.append(float(gap["difference"]))
+        lows.append(float(gap["low"]))
+        highs.append(float(gap["high"]))
+    fig, ax = plt.subplots(figsize=(10.2, 5.2))
+    if labels:
+        xpos = np.arange(len(labels))
+        yerr = np.vstack([np.array(diffs) - np.array(lows), np.array(highs) - np.array(diffs)])
+        ax.bar(xpos, diffs, color="#1d4e89", width=0.62)
+        ax.errorbar(xpos, diffs, yerr=yerr, fmt="none", ecolor="#222222", capsize=4, linewidth=1.0)
+        ax.set_xticks(xpos, labels, rotation=20, ha="right")
+    ax.axhline(0.0, color="#222222", linewidth=0.8)
+    ax.set_ylabel("Brier minus the market (negative is better)")
+    ax.set_title("Cluster bootstrap 95 percent interval by date and category")
     fig.tight_layout()
     fig.savefig(path, dpi=140)
     plt.close(fig)

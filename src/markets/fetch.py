@@ -191,7 +191,7 @@ def _finish(
     if stamp is None:
         return None
     resolution = candidate["resolution_time"]
-    return {
+    finished = {
         "source": candidate["source"],
         "id": candidate["id"],
         "question": candidate["question"],
@@ -207,6 +207,9 @@ def _finish(
         "outcome": candidate["outcome"],
         "fee_multiplier": candidate["fee_multiplier"],
     }
+    if candidate.get("event_id"):
+        finished["event_id"] = candidate["event_id"]
+    return finished
 
 
 def _polymarket_candidates(

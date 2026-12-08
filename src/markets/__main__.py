@@ -8,8 +8,11 @@ from typing import Any
 
 import numpy as np
 
+from src.markets.ablate import run_ablations
+from src.markets.articles import cache_articles, load_articles
 from src.markets.claude_forecast import forecast_claude
 from src.markets.config import load_market_config
+from src.markets.expand import expand_resolved
 from src.markets.fetch import fetch_resolved
 from src.markets.plots import save_market_figures
 from src.markets.study import run_market_study
@@ -21,10 +24,18 @@ def main() -> None:
     )
     parser.add_argument("--config", default="config/markets.toml")
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--expand", action="store_true")
     parser.add_argument("--claude", action="store_true")
+    parser.add_argument("--study", action="store_true")
     args = parser.parse_args()
     config = load_market_config(Path(args.config))
-    if args.refresh or not config.cache_path.exists():
+    if args.expand:
+        rows = expand_resolved(config)
+        config.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        config.cache_path.write_text(
+            json.dumps(rows, indent=2, default=str) + "\n", encoding="utf-8"
+        )
+    elif args.refresh or not config.cache_path.exists():
         rows = fetch_resolved(config)
         config.cache_path.parent.mkdir(parents=True, exist_ok=True)
         config.cache_path.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
@@ -32,12 +43,28 @@ def main() -> None:
         rows = json.loads(config.cache_path.read_text(encoding="utf-8"))
     if args.claude:
         forecast_claude(rows, config)
+    article_payload: dict[str, Any] = {"articles": {}}
+    ablation: dict[str, Any] = {}
+    if args.study:
+        from src.markets.balance import study_category
+
+        labeled = []
+        for row in rows:
+            stamped = dict(row)
+            stamped["category"] = study_category(str(row["question"]), str(row["id"]))
+            labeled.append(stamped)
+        article_payload = cache_articles(labeled, config.article_cache_path)
+        ablation = run_ablations(labeled, config, article_payload)
+    elif config.article_cache_path.exists():
+        article_payload = load_articles(config.article_cache_path)
+    if config.ablation_cache_path.exists():
+        ablation = json.loads(config.ablation_cache_path.read_text(encoding="utf-8"))
     llm_rows: list[dict[str, Any]] = []
     if config.llm_cache_path.exists():
         llm_rows = list(
             json.loads(config.llm_cache_path.read_text(encoding="utf-8")).get("forecasts") or []
         )
-    result = run_market_study(rows, config, llm_rows)
+    result = run_market_study(rows, config, llm_rows, ablation, article_payload)
     payload = _convert(result)
     config.results_path.parent.mkdir(parents=True, exist_ok=True)
     config.results_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

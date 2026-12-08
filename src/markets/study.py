@@ -4,9 +4,11 @@ from typing import Any
 
 import numpy as np
 
+from src.markets.balance import study_category
 from src.markets.config import MarketStudyConfig
 from src.markets.kelly import simulate_kelly_book
 from src.markets.logistic import walk_forward_probabilities
+from src.markets.report import build_forecast_study
 from src.markets.score import (
     brier_score,
     calibration_bins,
@@ -23,8 +25,12 @@ def run_market_study(
     records: list[dict[str, Any]],
     config: MarketStudyConfig,
     llm_forecasts: list[dict[str, Any]] | None = None,
+    ablation: dict[str, Any] | None = None,
+    articles: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    usable = [row for row in records if _complete(row)]
+    usable = [dict(row) for row in records if _complete(row)]
+    for row in usable:
+        row["category"] = study_category(str(row["question"]), str(row["id"]))
     post, gray = _split(usable, config)
     market_probs = np.array([float(row["yes_price"]) for row in post], dtype=float)
     outcomes = np.array([int(row["outcome"]) for row in post], dtype=float)
@@ -115,6 +121,18 @@ def run_market_study(
             "claude_probabilities": [float(row["model_probability"]) for row in claude_rows],
             "claude_outcomes": [int(row["outcome"]) for row in claude_rows],
         },
+        "forecast_study": build_forecast_study(
+            post,
+            llm_forecasts or [],
+            ablation or {},
+            articles or {},
+            draws=config.bootstrap_draws,
+            seed=config.bootstrap_seed,
+            alpha=config.logistic_alpha,
+            min_train=config.min_train,
+            input_usd_per_million=3.0,
+            output_usd_per_million=15.0,
+        ),
     }
 
 
