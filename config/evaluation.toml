@@ -26,6 +26,17 @@ refit_every = 13
 random_seed = 0
 random_paths = 50
 
+bootstrap_reps = 2000
+bootstrap_block = 21
+cscv_slices = 16
+spa_reps = 2000
+
+proxy_index = "^NDX"
+proxy_bond = "VFITX"
+proxy_select_start = "1992-01-01"
+proxy_select_end = "2000-01-01"
+history_start = "2000-01-01"
+
 price_dir = "data/prices"
 figure_dir = "docs/figures"
 results_path = "docs/results.json"

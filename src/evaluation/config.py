@@ -33,6 +33,15 @@ class EvalConfig:
     price_dir: Path
     figure_dir: Path
     results_path: Path
+    bootstrap_reps: int = 2000
+    bootstrap_block: int = 21
+    cscv_slices: int = 16
+    spa_reps: int = 2000
+    proxy_index: str = "^NDX"
+    proxy_bond: str = "VFITX"
+    proxy_select_start: dt.date = dt.date(1992, 1, 1)
+    proxy_select_end: dt.date = dt.date(2000, 1, 1)
+    history_start: dt.date = dt.date(2000, 1, 1)
 
     @property
     def cost_rate(self) -> float:
@@ -82,4 +91,13 @@ def load_config(path: Path | None = None) -> EvalConfig:
         price_dir=root / str(payload["price_dir"]),
         figure_dir=root / str(payload["figure_dir"]),
         results_path=root / str(payload["results_path"]),
+        bootstrap_reps=int(payload.get("bootstrap_reps", 2000)),
+        bootstrap_block=int(payload.get("bootstrap_block", 21)),
+        cscv_slices=int(payload.get("cscv_slices", 16)),
+        spa_reps=int(payload.get("spa_reps", 2000)),
+        proxy_index=str(payload.get("proxy_index", "^NDX")),
+        proxy_bond=str(payload.get("proxy_bond", "VFITX")),
+        proxy_select_start=_date(str(payload.get("proxy_select_start", "1992-01-01"))),
+        proxy_select_end=_date(str(payload.get("proxy_select_end", "2000-01-01"))),
+        history_start=_date(str(payload.get("history_start", "2000-01-01"))),
     )
