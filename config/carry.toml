@@ -1,0 +1,35 @@
+assets = ["BTC", "ETH"]
+spot_asset = "BTC"
+
+val_start = "2020-01-01"
+test_start = "2023-01-01"
+
+lookback = 21
+keep_frac = 0.5
+hurdles = [0.0, 0.05, 0.10, 0.15, 0.20, 0.30]
+universes = [["BTC"], ["ETH"], ["BTC", "ETH"]]
+
+margin_fraction = 0.10
+maintenance_fraction = 0.05
+drift_band = 0.05
+
+spot_fee_bps = 10.0
+spot_slippage_bps = 1.0
+perp_fee_bps = 5.0
+perp_slippage_bps = 1.0
+
+periods_per_day = 3
+year_days = 365
+
+bootstrap_block = 21
+bootstrap_draws = 2000
+bootstrap_seed = 0
+
+full_margin_fraction = 1.0
+full_maintenance_fraction = 0.50
+
+carry_dir = "data/carry"
+price_dir = "data/prices"
+yield_symbol = "^IRX"
+figure_dir = "docs/figures"
+results_path = "docs/carry_results.json"
