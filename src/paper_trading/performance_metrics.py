@@ -59,11 +59,11 @@ def max_drawdown(equity_curve: list[float]) -> float:
     return dd
 
 
-def sharpe_ratio(returns: list[float]) -> float:
-    if len(returns) < 2:
+def pnl_mean_over_std(values: list[float]) -> float:
+    if len(values) < 2:
         return 0.0
-    mean = sum(returns) / len(returns)
-    var = sum((r - mean) ** 2 for r in returns) / (len(returns) - 1)
+    mean = sum(values) / len(values)
+    var = sum((r - mean) ** 2 for r in values) / (len(values) - 1)
     sd = math.sqrt(var)
     if sd == 0:
         return 0.0
@@ -141,7 +141,7 @@ def snapshot_performance(db: Session) -> PerformanceSnapshot:
         brier_score=brier_score(trades),
         max_drawdown=max_drawdown(equity),
         profit_factor=profit_factor(trades) if profit_factor(trades) != float("inf") else 0.0,
-        sharpe=sharpe_ratio([float(t.realized_pnl) for t in trades]),
+        sharpe=pnl_mean_over_std([float(t.realized_pnl) for t in trades]),
         open_positions=open_count,
         total_exposure=open_exposure,
         taken_at=local_now(),

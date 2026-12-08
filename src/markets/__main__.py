@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from src.markets.config import load_market_config
+from src.markets.fetch import fetch_resolved
+from src.markets.plots import save_market_figures
+from src.markets.study import run_market_study
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Score resolved contracts against the market price."
+    )
+    parser.add_argument("--config", default="config/markets.toml")
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args()
+    config = load_market_config(Path(args.config))
+    if args.refresh or not config.cache_path.exists():
+        rows = fetch_resolved(config)
+        config.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        config.cache_path.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+    else:
+        rows = json.loads(config.cache_path.read_text(encoding="utf-8"))
+    result = run_market_study(rows, config)
+    payload = _convert(result)
+    config.results_path.parent.mkdir(parents=True, exist_ok=True)
+    config.results_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    save_market_figures(payload, config.figure_dir)
+    dataset = payload["dataset"]
+    market = payload["market_vs_coin"]
+    logistic = payload["logistic"]
+    kelly = payload["kelly"]
+    print(
+        json.dumps(
+            {
+                "n_after_cutoff": dataset["n_after_training_cutoff"],
+                "n_training_window": dataset["n_inside_training_window"],
+                "market_brier": market["market_brier"],
+                "coin_brier": market["coin_brier"],
+                "market_minus_coin": market["brier_difference_market_minus_coin"],
+                "logistic_n": logistic.get("n"),
+                "logistic_brier": logistic.get("brier"),
+                "logistic_minus_market": logistic.get("brier_difference_model_minus_market"),
+                "kelly_logistic": kelly["logistic_shrunk"]["final_bankroll"],
+                "kelly_trades": kelly["logistic_shrunk"]["n_trades"],
+                "kelly_coin": kelly["coin_flip"]["final_bankroll"],
+            },
+            indent=2,
+        )
+    )
+
+
+def _convert(value: object) -> Any:
+    if isinstance(value, dict):
+        return {str(key): _convert(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_convert(item) for item in value]
+    if isinstance(value, tuple):
+        return [_convert(item) for item in value]
+    if isinstance(value, (np.floating, float)):
+        number = float(value)
+        if math.isnan(number) or math.isinf(number):
+            return None
+        return number
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.ndarray):
+        return _convert(value.tolist())
+    return value
+
+
+if __name__ == "__main__":
+    main()

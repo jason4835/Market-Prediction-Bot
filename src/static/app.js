@@ -420,7 +420,7 @@
     set("m-win", fmtPct(d.win_rate));
     set("m-brier", fmt(d.brier_score, 4));
     set("m-pf", d.profit_factor === null ? "-" : fmt(d.profit_factor, 2));
-    set("m-sharpe", fmt(d.sharpe, 2));
+    set("m-sharpe", fmt(d.pnl_mean_over_std, 2));
     set("m-n", d.n_closed);
 
     const tbody = document.getElementById("tbl-calibration");

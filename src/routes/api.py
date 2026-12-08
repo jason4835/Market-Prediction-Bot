@@ -39,8 +39,8 @@ from src.paper_trading.performance_metrics import (
     brier_score,
     calibration_bins,
     cumulative_pnl_series,
+    pnl_mean_over_std,
     profit_factor,
-    sharpe_ratio,
     win_rate,
 )
 from src.risk.validate_risk import STOP_FILE
@@ -225,7 +225,7 @@ def api_metrics(db: Session = Depends(get_session)):
         "win_rate": win_rate(trades),
         "brier_score": brier_score(trades),
         "profit_factor": pf if pf != float("inf") else None,
-        "sharpe": sharpe_ratio([float(t.realized_pnl) for t in trades]),
+        "pnl_mean_over_std": pnl_mean_over_std([float(t.realized_pnl) for t in trades]),
         "calibration": calibration_bins(trades),
         "cumulative_pnl": cumulative_pnl_series(db),
         "n_closed": len(trades),
