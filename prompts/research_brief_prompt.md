@@ -14,7 +14,7 @@ ARTICLES:
 
 ## Output
 
-Return a single JSON object — no prose, no markdown, no commentary — matching exactly this schema:
+Return a single JSON object - no prose, no markdown, no commentary - matching exactly this schema:
 
 ```json
 {

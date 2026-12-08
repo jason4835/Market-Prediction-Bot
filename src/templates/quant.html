@@ -3,12 +3,12 @@
 {% block content %}
 <h1>Quant equities</h1>
 <p class="muted">
-  <strong>Trend + Volatility-Targeted growth (tvtrend)</strong> — rides the Nasdaq while it's
-  above its 200-day trend, levering up (capped) in calm uptrends and de-risking when
-  volatility spikes; rotates to Treasuries when the trend breaks. Validated on real
-  data back to 1999: it beat SPY on CAGR <em>and</em> Sharpe <em>and</em> drawdown across
-  the dot-com crash, GFC, and the recent bull — and the edge held flat across parameters
-  (not curve-fit). Switch strategy on <a href="/settings">Settings</a>.
+  <strong>Trend plus volatility target (tvtrend)</strong> holds QQQ while it is above its
+  moving average, sized as vol target over realized vol and capped, and holds IEF when
+  the trend breaks. Defaults match the validation pick from the locked study
+  (200-day average, 20% vol target, 1x cap). That study did not beat buy-and-hold QQQ
+  after 2016. The button below reruns whatever is saved in settings. It is not the
+  locked test. See the README for the out-of-sample table.
   <strong>Paper trading only.</strong>
 </p>
 
@@ -19,20 +19,20 @@
 
 <div class="card-section-label">Paper account</div>
 <p class="muted" style="font-size:12.5px; margin:-4px 0 12px;">
-  This strategy targets volatility and <strong>levers up to ~2× in calm uptrends</strong> — that's
-  how it can beat QQQ. So <strong>cash goes negative (margin loan)</strong> and invested exceeds
-  equity. Equity = invested − margin; that's the real number.
+  With the default 1x cap, cash stays non-negative. If you raise the leverage cap above 1,
+  cash can go negative because the book borrows to reach the vol target. Equity is cash
+  plus holdings.
 </p>
 <div class="cards">
-  <div class="card"><div class="label">Equity</div><div class="value" id="q-equity">—</div></div>
-  <div class="card"><div class="label">Total return</div><div class="value" id="q-return">—</div></div>
-  <div class="card"><div class="label">Leverage</div><div class="value" id="q-lev">—</div></div>
-  <div class="card"><div class="label">Invested (gross)</div><div class="value" id="q-invested">—</div></div>
-  <div class="card"><div class="label">Cash / margin</div><div class="value" id="q-cash">—</div></div>
-  <div class="card"><div class="label">Unrealized P/L</div><div class="value" id="q-unreal">—</div></div>
-  <div class="card"><div class="label">Realized P/L</div><div class="value" id="q-real">—</div></div>
-  <div class="card"><div class="label">Max drawdown</div><div class="value" id="q-dd">—</div></div>
-  <div class="card"><div class="label">Last rebalance</div><div class="value small" id="q-rebal">—</div></div>
+  <div class="card"><div class="label">Equity</div><div class="value" id="q-equity">-</div></div>
+  <div class="card"><div class="label">Total return</div><div class="value" id="q-return">-</div></div>
+  <div class="card"><div class="label">Leverage</div><div class="value" id="q-lev">-</div></div>
+  <div class="card"><div class="label">Invested (gross)</div><div class="value" id="q-invested">-</div></div>
+  <div class="card"><div class="label">Cash / margin</div><div class="value" id="q-cash">-</div></div>
+  <div class="card"><div class="label">Unrealized P/L</div><div class="value" id="q-unreal">-</div></div>
+  <div class="card"><div class="label">Realized P/L</div><div class="value" id="q-real">-</div></div>
+  <div class="card"><div class="label">Max drawdown</div><div class="value" id="q-dd">-</div></div>
+  <div class="card"><div class="label">Last rebalance</div><div class="value small" id="q-rebal">-</div></div>
 </div>
 
 <section>
@@ -41,21 +41,21 @@
 </section>
 
 <section>
-  <h2>Backtest <span class="muted" style="font-size:13px;">(strategy vs SPY buy &amp; hold, full cycle since 1999, real EOD data)</span></h2>
+  <h2>Backtest <span class="muted" style="font-size:13px;">(this configuration vs SPY, next-close fills, 5 bps plus 2 bps slippage, financing on leverage)</span></h2>
   <div class="cards">
-    <div class="card"><div class="label">CAGR</div><div class="value" id="bt-cagr">—</div></div>
-    <div class="card"><div class="label">Sharpe</div><div class="value" id="bt-sharpe">—</div></div>
-    <div class="card"><div class="label">Max drawdown</div><div class="value" id="bt-dd">—</div></div>
-    <div class="card"><div class="label">Calmar</div><div class="value" id="bt-calmar">—</div></div>
-    <div class="card"><div class="label">OOS CAGR (2018+)</div><div class="value" id="bt-oos">—</div></div>
-    <div class="card"><div class="label">SPY CAGR / DD</div><div class="value small" id="bt-bench">—</div></div>
+    <div class="card"><div class="label">CAGR</div><div class="value" id="bt-cagr">-</div></div>
+    <div class="card"><div class="label">Excess Sharpe</div><div class="value" id="bt-sharpe">-</div></div>
+    <div class="card"><div class="label">Max drawdown</div><div class="value" id="bt-dd">-</div></div>
+    <div class="card"><div class="label">Calmar</div><div class="value" id="bt-calmar">-</div></div>
+    <div class="card"><div class="label">CAGR since 2016</div><div class="value" id="bt-oos">-</div></div>
+    <div class="card"><div class="label">SPY CAGR / DD</div><div class="value small" id="bt-bench">-</div></div>
   </div>
   <div class="chart-wrap"><canvas id="bt-chart"></canvas></div>
 </section>
 
 <section>
   <h2>Current holdings</h2>
-  <div class="table-caption"><span id="q-pos-count">—</span><span></span></div>
+  <div class="table-caption"><span id="q-pos-count">-</span><span></span></div>
   <div class="table-wrap">
     <table class="data"><thead><tr>
       <th>Ticker</th><th class="num">Shares</th><th class="num">Avg cost</th><th class="num">Price</th>

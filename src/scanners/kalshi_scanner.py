@@ -11,8 +11,6 @@ from src.utils.logging import get_logger
 from src.utils.time import get_local_tz, local_now
 
 log = get_logger(__name__)
-
-# Kalshi public market endpoint. Read-only; no auth needed for /markets.
 KALSHI_MARKETS_URL = "https://api.elections.kalshi.com/trade-api/v2/markets"
 
 
@@ -47,8 +45,6 @@ class KalshiScanner:
         self.series = s.kalshi_series_list
 
     async def fetch_markets(self) -> list[NormalizedMarket]:
-        """Query each configured Kalshi SERIES (not the generic open feed, which
-        is flooded with auto-generated parlay markets). Aggregate + dedupe."""
         out: dict[str, NormalizedMarket] = {}
         try:
             async with httpx.AsyncClient(timeout=20.0) as client:
@@ -56,7 +52,11 @@ class KalshiScanner:
                     try:
                         resp = await client.get(
                             KALSHI_MARKETS_URL,
-                            params={"series_ticker": series, "status": "open", "limit": 200},
+                            params={
+                                "series_ticker": series,
+                                "status": "open",
+                                "limit": 200,
+                            },
                         )
                         resp.raise_for_status()
                         rows = resp.json().get("markets", [])
@@ -73,7 +73,6 @@ class KalshiScanner:
         except Exception as exc:
             log.warning("Kalshi fetch failed (%s); using mock markets", exc)
             return self._mock_markets()
-
         if not out:
             log.warning("Kalshi returned 0 markets from %d series; using mock", len(self.series))
             return self._mock_markets()
@@ -81,12 +80,10 @@ class KalshiScanner:
         return list(out.values())
 
     def _normalize(self, row: dict) -> NormalizedMarket | None:
-        # Kalshi prices are dollar strings in *_dollars fields (already 0-1).
         yes_bid = _f(row.get("yes_bid_dollars"))
         yes_ask = _f(row.get("yes_ask_dollars"))
         no_bid = _f(row.get("no_bid_dollars"))
         no_ask = _f(row.get("no_ask_dollars"))
-
         if yes_bid and yes_ask:
             yes_price = (yes_bid + yes_ask) / 2
         elif yes_ask:
@@ -97,7 +94,6 @@ class KalshiScanner:
             yes_price = 1.0 - (no_bid + no_ask) / 2
         else:
             return None
-
         if no_bid and no_ask:
             no_price = (no_bid + no_ask) / 2
         elif no_ask:
@@ -106,25 +102,17 @@ class KalshiScanner:
             no_price = no_bid
         else:
             no_price = max(0.0, 1.0 - yes_price)
-
-        # Build a specific question: the title is often generic ("Bitcoin price
-        # on Jun 2?"), so append the YES outcome subtitle (the strike/bucket).
         title = (row.get("title") or "").replace("**", "").strip()
         sub = (row.get("yes_sub_title") or "").strip()
         if sub and sub.lower() not in title.lower():
-            question = f"{title} — {sub}" if title else sub
+            question = f"{title} - {sub}" if title else sub
         else:
             question = title or row.get("ticker") or ""
         if not question:
             return None
-
         external_id = row.get("ticker") or row.get("event_ticker") or question[:64]
         if not external_id:
             return None
-
-        # Volume is in volume_fp / volume_24h_fp (contracts). Liquidity is not
-        # populated by this endpoint, so use 24h volume as a liquidity proxy
-        # (an activity measure that keeps the MIN_LIQUIDITY filter meaningful).
         volume = _f(row.get("volume_24h_fp")) or _f(row.get("volume_fp"))
         liquidity = _f(row.get("liquidity_dollars")) or volume
         expires_at = (
@@ -132,7 +120,6 @@ class KalshiScanner:
             or _parse_iso(row.get("expected_expiration_time"))
             or _parse_iso(row.get("expiration_time"))
         )
-
         return NormalizedMarket(
             source=self.source,
             external_id=str(external_id),
@@ -156,5 +143,5 @@ class KalshiScanner:
                 volume=12500.0,
                 liquidity=4200.0,
                 expires_at=now + timedelta(days=21),
-            ),
+            )
         ]

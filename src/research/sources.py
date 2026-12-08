@@ -1,7 +1,3 @@
-"""Source attribution: upsert ResearchSource rows and persist SourceMention
-rows tying each article used in a brief back to its source.
-"""
-
 from __future__ import annotations
 
 from urllib.parse import urlparse
@@ -21,7 +17,7 @@ def _domain_of(url: str) -> str:
     try:
         p = urlparse(url)
         host = (p.netloc or "").lower()
-        return host[4:] if host.startswith("www.") else host
+        return host.removeprefix("www.")
     except Exception:
         return ""
 
@@ -33,39 +29,37 @@ def _source_type_for(article: dict) -> str:
     return "rss"
 
 
-def _upsert_source(db: Session, name: str, url: str, source_type: str, category: str) -> ResearchSource:
+def _upsert_source(
+    db: Session, name: str, url: str, source_type: str, category: str
+) -> ResearchSource:
     existing = db.scalar(select(ResearchSource).where(ResearchSource.url == url))
     if existing is not None:
-        # Update display name / category if better signal becomes available.
         if name and existing.name != name:
             existing.name = name
-        if category and category != "other" and existing.category != category:
+        if category and category != "other" and (existing.category != category):
             existing.category = category
         return existing
-    row = ResearchSource(name=name or url, url=url, source_type=source_type, category=category or "other")
+    row = ResearchSource(
+        name=name or url, url=url, source_type=source_type, category=category or "other"
+    )
     db.add(row)
     db.flush()
     return row
 
 
-def persist_mentions(db: Session, market: Market, brief: ResearchBrief, articles: list[dict]) -> int:
-    """Walk the articles used in a brief, upsert their sources, and create
-    a SourceMention row per article. Returns the number of mentions
-    created.
-    """
+def persist_mentions(
+    db: Session, market: Market, brief: ResearchBrief, articles: list[dict]
+) -> int:
     if not articles:
         return 0
     created = 0
     for art in articles:
-        # Derive a stable source URL — prefer the publisher domain over the
-        # specific article URL so all stories from "reuters.com" roll up.
         article_url = (art.get("link") or "").strip()
         domain = _domain_of(article_url)
         if domain:
             source_url = f"https://{domain}/"
             source_name = art.get("source") or domain
         else:
-            # ESPN-style synthesized articles (no link) — bucket by source label
             label = art.get("source") or "unknown"
             source_url = f"label://{label}"
             source_name = label

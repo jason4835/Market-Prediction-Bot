@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,9 +24,7 @@ log = get_logger(__name__)
 
 def _upsert_market(db: Session, m: NormalizedMarket) -> Market:
     row = db.scalar(
-        select(Market).where(
-            Market.source == m.source, Market.external_id == m.external_id
-        )
+        select(Market).where(Market.source == m.source, Market.external_id == m.external_id)
     )
     spread = compute_spread(m)
     score = opportunity_score(m)
@@ -74,20 +71,17 @@ async def _fetch_all() -> list[NormalizedMarket]:
 
 
 def _get_bot_price_band(db: Session) -> tuple[float, float]:
-    """Read min_yes_price / max_yes_price from BotSettings with fallback."""
     from src.models import BotSettings
 
     row = db.scalar(select(BotSettings).limit(1))
     if row is None:
-        return 0.05, 0.95
-    return float(row.min_yes_price), float(row.max_yes_price)
+        return (0.05, 0.95)
+    return (float(row.min_yes_price), float(row.max_yes_price))
 
 
 def scan_all(db: Session) -> list[Market]:
-    """Run all scanners, filter, upsert into DB, return ranked Market rows."""
     settings = get_settings()
     raw = asyncio.run(_fetch_all())
-
     price_min, price_max = _get_bot_price_band(db)
 
     def keep(m):
@@ -99,10 +93,6 @@ def scan_all(db: Session) -> list[Market]:
             max_spread=settings.MAX_SPREAD,
         ):
             return False
-        # Skip dead / extreme-price markets — these are most often events
-        # that have already happened but haven't been formally resolved by
-        # the platform yet. Claude would see the result in the news, predict
-        # 95%, the bot would compute a fake 0.95 edge and pile in at 0.001.
         yp = float(m.yes_price)
         if yp < price_min or yp > price_max:
             return False
@@ -114,6 +104,9 @@ def scan_all(db: Session) -> list[Market]:
     rows.sort(key=lambda r: r.opportunity_score, reverse=True)
     log.info(
         "scan_all: %d raw, %d passed filters (price band %.2f-%.2f)",
-        len(raw), len(rows), price_min, price_max,
+        len(raw),
+        len(rows),
+        price_min,
+        price_max,
     )
     return rows

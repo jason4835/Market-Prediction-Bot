@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Optional
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -11,7 +10,6 @@ from src.models import Market, ResearchBrief
 from src.utils.logging import get_logger
 
 log = get_logger(__name__)
-
 _PROMPT_PATH = Path("prompts/probability_estimation_prompt.md")
 
 
@@ -27,10 +25,7 @@ class PredictionResult(BaseModel):
 def _load_prompt() -> str:
     if _PROMPT_PATH.exists():
         return _PROMPT_PATH.read_text(encoding="utf-8")
-    return (
-        "MARKET QUESTION: {question}\nCURRENT MARKET YES PRICE: {yes_price}\n"
-        "RESEARCH BRIEF: {brief}\nHISTORICAL CONTEXT: {historical_context}\n"
-    )
+    return "MARKET QUESTION: {question}\nCURRENT MARKET YES PRICE: {yes_price}\nRESEARCH BRIEF: {brief}\nHISTORICAL CONTEXT: {historical_context}\n"
 
 
 def _extract_text(msg) -> str:
@@ -56,21 +51,17 @@ def _parse(text: str) -> PredictionResult:
 
 
 def estimate(
-    market: Market,
-    brief: ResearchBrief,
-    historical_context: Optional[str] = None,
+    market: Market, brief: ResearchBrief, historical_context: str | None = None
 ) -> PredictionResult:
     settings = get_settings()
     if not settings.ANTHROPIC_API_KEY:
         raise RuntimeError(
             "ANTHROPIC_API_KEY is not set. Set it in your environment to run predictions."
         )
-
     try:
         import anthropic
     except Exception as exc:
         raise RuntimeError(f"anthropic SDK not available: {exc}") from exc
-
     brief_text = (
         f"summary: {brief.summary}\nbull: {brief.bull_narrative}\nbear: {brief.bear_narrative}"
     )
@@ -81,11 +72,9 @@ def estimate(
         .replace("{brief}", brief_text)
         .replace("{historical_context}", historical_context or "(none)")
     )
-
     from src.llm.usage import track_messages_create
 
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-
     try:
         msg = track_messages_create(
             client,

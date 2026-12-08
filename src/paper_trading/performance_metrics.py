@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from datetime import datetime
-from typing import Iterable
+from collections.abc import Iterable
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -14,7 +13,9 @@ from src.utils.time import local_now
 
 def _closed_trades(db: Session) -> list[PaperTrade]:
     return list(
-        db.scalars(select(PaperTrade).where(PaperTrade.status == "CLOSED").order_by(PaperTrade.closed_at)).all()
+        db.scalars(
+            select(PaperTrade).where(PaperTrade.status == "CLOSED").order_by(PaperTrade.closed_at)
+        ).all()
     )
 
 
@@ -27,18 +28,13 @@ def win_rate(trades: Iterable[PaperTrade]) -> float:
 
 
 def brier_score(trades: Iterable[PaperTrade]) -> float:
-    """Brier on the estimated probability vs. realized outcome.
-
-    Outcome is YES=1 if realized_pnl > 0 and side == YES (or pnl < 0 and side == NO);
-    we approximate true outcome from trade side + sign of pnl.
-    """
     trades = [t for t in trades if t.status == "CLOSED"]
     if not trades:
         return 0.0
     total = 0.0
     for t in trades:
         won = t.realized_pnl > 0
-        actual_yes = 1.0 if (won and t.side == "YES") or ((not won) and t.side == "NO") else 0.0
+        actual_yes = 1.0 if won and t.side == "YES" or (not won and t.side == "NO") else 0.0
         total += (t.estimated_probability - actual_yes) ** 2
     return total / len(trades)
 
@@ -57,8 +53,7 @@ def max_drawdown(equity_curve: list[float]) -> float:
     peak = equity_curve[0]
     dd = 0.0
     for v in equity_curve:
-        if v > peak:
-            peak = v
+        peak = max(peak, v)
         if peak > 0:
             dd = max(dd, (peak - v) / peak)
     return dd
@@ -93,35 +88,31 @@ def calibration_bins(trades: Iterable[PaperTrade], bins: int = 10) -> list[dict]
         actual = sum(
             1.0
             for t in bucket
-            if (t.realized_pnl > 0 and t.side == "YES") or (t.realized_pnl <= 0 and t.side == "NO")
+            if t.realized_pnl > 0 and t.side == "YES" or (t.realized_pnl <= 0 and t.side == "NO")
         ) / len(bucket)
         out.append({"bin": i, "predicted": predicted, "actual": actual, "n": len(bucket)})
     return out
 
 
 def cumulative_pnl_series(db: Session) -> list[dict]:
-    """Live equity curve: starting_balance subtracted from snapshot balances, plus a
-    final 'now' point reflecting current realized + unrealized P/L. Returns one
-    point per PerformanceSnapshot (taken every full cycle) so the chart evolves
-    even before any trade closes.
-    """
     account = db.scalar(select(PaperAccount).limit(1))
     if account is None:
         return []
-
     start = float(account.starting_balance)
     snaps = list(
         db.scalars(select(PerformanceSnapshot).order_by(PerformanceSnapshot.taken_at)).all()
     )
     out: list[dict] = []
     for s in snaps:
-        out.append({"t": s.taken_at.isoformat() if s.taken_at else "", "pnl": float(s.balance) - start})
-
-    # Anchor a "now" point so the line extends to the current moment with live
-    # unrealized P/L mixed in.
+        out.append(
+            {
+                "t": s.taken_at.isoformat() if s.taken_at else "",
+                "pnl": float(s.balance) - start,
+            }
+        )
     now_pnl = float(account.realized_pnl) + float(account.unrealized_pnl)
     now_iso = (account.last_updated or local_now()).isoformat()
-    if not out or abs(out[-1]["pnl"] - now_pnl) > 1e-6:
+    if not out or abs(out[-1]["pnl"] - now_pnl) > 1e-06:
         out.append({"t": now_iso, "pnl": now_pnl})
     return out
 
@@ -133,14 +124,17 @@ def snapshot_performance(db: Session) -> PerformanceSnapshot:
     for t in trades:
         running += float(t.realized_pnl)
         equity.append(running)
-
-    open_count = int(db.scalar(select(func.count(PaperTrade.id)).where(PaperTrade.status == "OPEN")) or 0)
+    open_count = int(
+        db.scalar(select(func.count(PaperTrade.id)).where(PaperTrade.status == "OPEN")) or 0
+    )
     open_exposure = float(
-        db.scalar(select(func.coalesce(func.sum(PaperTrade.size), 0.0)).where(PaperTrade.status == "OPEN")) or 0.0
+        db.scalar(
+            select(func.coalesce(func.sum(PaperTrade.size), 0.0)).where(PaperTrade.status == "OPEN")
+        )
+        or 0.0
     )
     account = db.scalar(select(PaperAccount).limit(1))
     balance = account.current_balance if account else 0.0
-
     snap = PerformanceSnapshot(
         balance=balance,
         win_rate=win_rate(trades),
