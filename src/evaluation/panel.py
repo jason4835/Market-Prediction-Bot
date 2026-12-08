@@ -200,6 +200,42 @@ def load_panel(tickers: tuple[str, ...], price_dir: Path, anchor: str) -> PriceP
     return PricePanel(dates=dates, tickers=tickers, prices=prices)
 
 
+def load_opens(tickers: tuple[str, ...], price_dir: Path, axis: list[dt.date]) -> np.ndarray | None:
+    columns = []
+    found = False
+    for ticker in tickers:
+        path = price_dir / _file_name(ticker)
+        rows = _read_open_rows(path)
+        if rows:
+            found = True
+        columns.append(_align(rows, axis))
+    if not found:
+        return None
+    return np.column_stack(columns)
+
+
+def align_csv(path: Path, axis: list[dt.date]) -> np.ndarray:
+    if not path.exists():
+        return np.full(len(axis), np.nan, dtype=float)
+    return _align(_read_csv(path), axis)
+
+
+def _read_open_rows(path: Path) -> list[tuple[dt.date, float]]:
+    if not path.exists():
+        return []
+    rows: list[tuple[dt.date, float]] = []
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames is None or "adj_open" not in reader.fieldnames:
+            return []
+        for record in reader:
+            raw = record.get("adj_open") or ""
+            if not raw:
+                continue
+            rows.append((dt.date.fromisoformat(record["date"]), float(raw)))
+    return rows
+
+
 def load_yield(price_dir: Path, symbol: str, axis: np.ndarray) -> np.ndarray:
     path = price_dir / _file_name(symbol)
     if not path.exists():

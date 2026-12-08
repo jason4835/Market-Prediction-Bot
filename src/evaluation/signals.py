@@ -44,6 +44,7 @@ def tvtrend_weights(
     vol_target: float,
     vol_cap: float,
     use_trend: bool = True,
+    alt_bond_col: int | None = None,
 ) -> np.ndarray:
     weights = np.zeros(prices.shape[1], dtype=float)
     asset = prices[:, index_col]
@@ -52,15 +53,15 @@ def tvtrend_weights(
     if not math.isfinite(level) or not math.isfinite(vol) or vol <= 0:
         return weights
     risk_on = True if not use_trend else bool(float(asset[index]) > level)
-    bond_ready = _tradable(prices, bond_col, index)
+    sleeve = _sleeve_column(prices, index, bond_col, alt_bond_col)
     if not risk_on:
-        if bond_ready:
-            weights[bond_col] = 1.0
+        if sleeve is not None:
+            weights[sleeve] = 1.0
         return weights
     risky = min(float(vol_cap), float(vol_target) / vol)
     weights[index_col] = risky
-    if risky < 1.0 and bond_ready:
-        weights[bond_col] = 1.0 - risky
+    if risky < 1.0 and sleeve is not None:
+        weights[sleeve] = 1.0 - risky
     return weights
 
 
@@ -93,6 +94,16 @@ def mix_weights(
 def persistence_holds_index(prices: np.ndarray, index: int, column: int, horizon: int) -> bool:
     change = trailing_return(prices[:, column], index, horizon)
     return bool(math.isfinite(change) and change > 0)
+
+
+def _sleeve_column(
+    prices: np.ndarray, index: int, bond_col: int, alt_bond_col: int | None
+) -> int | None:
+    if _tradable(prices, bond_col, index):
+        return bond_col
+    if alt_bond_col is not None and _tradable(prices, alt_bond_col, index):
+        return alt_bond_col
+    return None
 
 
 def _tradable(prices: np.ndarray, column: int, index: int) -> bool:

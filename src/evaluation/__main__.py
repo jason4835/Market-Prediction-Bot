@@ -9,9 +9,13 @@ from typing import Any
 
 import numpy as np
 
-from src.evaluation.config import load_config
+from src.evaluation.config import EvalConfig, load_config
+from src.evaluation.history import run_history
 from src.evaluation.panel import (
+    PricePanel,
+    align_csv,
     ensure_price_files,
+    load_opens,
     load_panel,
     load_yield,
     risk_free_daily,
@@ -26,14 +30,17 @@ def main() -> None:
     parser.add_argument("--refresh", action="store_true")
     args = parser.parse_args()
     config = load_config(Path(args.config))
-    start = dt.date(1999, 1, 1)
+    start = dt.date(1990, 1, 1)
     end = dt.date.today() + dt.timedelta(days=1)
-    symbols = config.tickers + (config.yield_symbol,)
+    symbols = config.tickers + (config.yield_symbol, config.proxy_index, config.proxy_bond)
     sources = ensure_price_files(symbols, config.price_dir, start, end, args.refresh)
     panel = load_panel(config.tickers, config.price_dir, config.benchmark)
     yield_pct = load_yield(config.price_dir, config.yield_symbol, panel.dates)
     rf, rf_source = risk_free_daily(panel, yield_pct, config.cash_proxy)
-    result = run_study(panel, rf, yield_pct, config, sources, rf_source)
+    axis = [panel.date_at(index) for index in range(panel.length)]
+    opens = load_opens(config.tickers, config.price_dir, axis)
+    result = run_study(panel, rf, yield_pct, config, sources, rf_source, opens)
+    result["history"] = _history(panel, rf, config, result, sources)
     payload = _convert(result)
     config.results_path.parent.mkdir(parents=True, exist_ok=True)
     config.results_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -52,11 +59,58 @@ def main() -> None:
                 "naive_mae": forecast["naive_mae"],
                 "directional_accuracy": forecast["directional_accuracy"],
                 "persistence_directional_accuracy": forecast["persistence_directional_accuracy"],
+                "deflated_sharpe": payload["inference"]["deflated_sharpe"]["dsr"],
+                "pbo": payload["inference"]["pbo"]["pbo"],
+                "spa_validation_p": payload["inference"]["spa"]["validation"]["p_consistent"],
+                "spa_test_p": payload["inference"]["spa"]["test"]["p_consistent"],
                 "results": str(config.results_path),
             },
             indent=2,
         )
     )
+
+
+def _history(
+    panel: PricePanel,
+    rf: np.ndarray,
+    config: EvalConfig,
+    result: dict[str, Any],
+    sources: dict[str, str],
+) -> dict[str, Any]:
+    del sources
+    axis = [panel.date_at(index) for index in range(panel.length)]
+    proxy_file = config.price_dir / _file_name(config.proxy_bond)
+    index_file = config.price_dir / _file_name(config.proxy_index)
+    loaded_proxy = align_csv(proxy_file, axis)
+    bond_proxy: np.ndarray | None = (
+        loaded_proxy if int(np.isfinite(loaded_proxy).sum()) >= 100 else None
+    )
+    proxy_panel = None
+    proxy_rates = None
+    proxy_source = None
+    if index_file.exists() and proxy_file.exists() and bond_proxy is not None:
+        proxy_panel = load_panel(
+            (config.proxy_index, config.proxy_bond), config.price_dir, config.proxy_index
+        )
+        proxy_yield = load_yield(config.price_dir, config.yield_symbol, proxy_panel.dates)
+        proxy_rates, proxy_source = risk_free_daily(proxy_panel, proxy_yield, config.cash_proxy)
+    selected = result["selected_params"]
+    assert isinstance(selected, dict)
+    history = run_history(
+        panel,
+        rf,
+        config,
+        {str(key): float(value) for key, value in selected.items()},
+        bond_proxy,
+        proxy_panel,
+        proxy_rates,
+    )
+    history["proxy_rf_source"] = proxy_source
+    return history
+
+
+def _file_name(ticker: str) -> str:
+    return ticker.replace("^", "") + ".csv"
 
 
 def _convert(value: object) -> Any:

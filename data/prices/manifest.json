@@ -3,5 +3,7 @@
   "SPY": "yahoo_chart_adjclose",
   "IEF": "yahoo_chart_adjclose",
   "BIL": "yahoo_chart_adjclose",
-  "^IRX": "yahoo_chart_adjclose"
+  "^IRX": "yahoo_chart_adjclose",
+  "^NDX": "yahoo_chart_adjclose",
+  "VFITX": "yahoo_chart_adjclose"
 }
