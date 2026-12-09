@@ -208,7 +208,7 @@ def _pnl(result: dict[str, object], path: Path) -> Path:
         )
     ax.plot(coin["equity"], color="#b08900", linewidth=1.4, label="Coin flip, same costs and Kelly")
     ax.axhline(1.0, color="#8a8f98", linewidth=1.2, label="Trust the market, no trade")
-    ax.set_xlabel("Contracts in forecast-time order")
+    ax.set_xlabel("Forecast order, with open bets settled at the end")
     ax.set_ylabel("Bankroll")
     ax.set_title("Paper bankroll after fees and the spread")
     ax.legend(frameon=False, fontsize=9)

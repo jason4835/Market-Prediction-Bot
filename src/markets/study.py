@@ -104,7 +104,7 @@ def run_market_study(
         "logistic": model_block,
         "claude": claude_block,
         "kelly": {
-            "note": "Trades use the shrunk probability, the ask or the no-side ask, the taker fee, and the bot's min edge, quarter Kelly, and 5 percent position cap. The coin-flip book uses the same quotes and rules with probability 0.5. Trusting the market means not trading.",
+            "note": "Trades use the shrunk probability, the ask or the no-side ask, the taker fee, and the bot's min edge, quarter Kelly, and 5 percent position cap. A no-side bet is sized with the probability of no. Open stake is marked at cost until resolution, and that outcome is not used to size a later bet. The coin-flip book uses the same quotes and rules with probability 0.5. Trusting the market means not trading.",
             "logistic_shrunk": kelly_model,
             "coin_flip": kelly_half,
             "claude_shrunk": kelly_claude,
@@ -259,6 +259,11 @@ def _kelly(rows: list[dict[str, Any]], key: str, config: MarketStudyConfig) -> d
             "hit_rate": 0.0,
             "equity": [1.0],
         }
+    forecast_times = [parse_time(row["forecast_time"]) for row in rows]
+    resolution_times = [parse_time(row["resolution_time"]) for row in rows]
+    timed = all(stamp is not None for stamp in forecast_times) and all(
+        stamp is not None for stamp in resolution_times
+    )
     result = simulate_kelly_book(
         [float(row[key]) for row in rows],
         [int(row["outcome"]) for row in rows],
@@ -268,6 +273,8 @@ def _kelly(rows: list[dict[str, Any]], key: str, config: MarketStudyConfig) -> d
         kelly_fraction=config.kelly_fraction,
         min_edge=config.min_edge,
         max_position_pct=config.max_position_pct,
+        forecast_times=forecast_times if timed else None,
+        resolution_times=resolution_times if timed else None,
     )
     equity = result.pop("equity")
     result["equity"] = equity

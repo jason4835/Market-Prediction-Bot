@@ -204,7 +204,7 @@ Next open: the signal is still the close. The position already held earns the ga
 
 Filling at the next open makes the rule worse, not better. QQQ barely moves, because a buy-and-hold position trades once.
 
-One-way cost, in bps, on the same test window. At 0 bps the rule's Sharpe is 0.794 and QQQ's is 0.786. At 2 bps, 0.790 against 0.786. At 5 bps, 0.784 against 0.786. At the study's 7 bps, 0.780 against 0.785. At 50 bps, 0.694 against 0.784. The rule's CAGR at 0 bps is 14.4%, against QQQ at 19.0%. CAGR never crosses.
+One-way cost, in bps, on the same test window. At 0 bps the rule's Sharpe is 0.794 and QQQ's is 0.786. At 2 bps, 0.790 against 0.786. At 5 bps, 0.784 against 0.785. At the study's 7 bps, 0.780 against 0.785. At 50 bps, 0.694 against 0.784. The rule's CAGR at 0 bps is 14.4%, against QQQ at 19.0%. CAGR never crosses.
 
 ![Test excess Sharpe against one-way cost](docs/figures/cost_sensitivity.png)
 
@@ -245,7 +245,7 @@ Power uses the observed standard deviation of the paired Brier loss difference, 
 
 The article audit covers all 278 contracts. Of the relevant headlines returned by the query, 1,568 had a timestamp after the forecast and were dropped, and none were missing a timestamp. 2,557 were kept. A second pass over the cache found no kept headline whose timestamp was after the forecast. 245 contracts had at least one kept headline. 33 had none. Zero question texts matched a list of phrases that assert an outcome ("resolved yes", "the outcome was", and similar). That list does not prove a title is free of hints.
 
-Quarter Kelly on the production prompt, shrunk toward the market with the bot's trust rule, a 4 percent minimum edge, and a 5 percent position cap, placed 28 trades. 11 won. The paper bankroll finished at 0.946, with a worst drawdown of 0.299. Kalshi rows pay the July 2026 taker fee. Polymarket rows pay no fee in this cache and an assumed 1 cent half-spread. Not trading stays at 1.00.
+Quarter Kelly on the production prompt, shrunk toward the market with the bot's trust rule, a 4 percent minimum edge, and a 5 percent position cap, placed 30 trades. 12 won. A no-side bet is sized with the probability of no. Stake is reserved until that contract resolves, so a later bet is not sized with an outcome that has not settled. The paper bankroll finished at 0.929, with a worst drawdown of 0.331. Kalshi rows pay the July 2026 taker fee. Polymarket rows pay no fee in this cache and an assumed 1 cent half-spread. Not trading stays at 1.00.
 
 Token totals in the caches, priced at the published Sonnet 4.6 rates of $3 and $15 per million, are 162,038 input and 92,284 output for the production prompt, and 1,014,579 input and 232,370 output for the other arms. The estimated spend is $8.40. The run stopped on the cache, not on the $14.50 guard.
 
@@ -434,7 +434,7 @@ docs/market_results.json  resolved-contract metrics
 - The ridge model has no edge against a forecast of zero. Publishing its coefficients is documentation of a negative result, not a feature-importance discovery.
 - Price-blind Claude is worse than the market and worse than a coin flip on these 278 contracts. The production prompt shows the price and tells the model to anchor on it, and that arm is also worse than the market (Brier difference +0.021, cluster interval +0.002 to +0.039). The earlier 82-contract comparison is not the result of this sample.
 - Google News RSS is a stand-in for the live Reuters and BBC feeds, which cannot be rewound. 1,568 relevant headlines were dropped because they were timestamped after the forecast. 33 contracts had no headline left. The question-text check is a phrase list. It found no asserted outcomes, and it can miss a hint that is not on the list.
-- Sports is 79 of 278 and weather is 53 of 278. Contracts that share a resolution date are dependent. The intervals above resample (resolution date, category) clusters. A 0.005 Brier edge is still out of reach: the power calculation wants several thousand contracts for the app prompt and tens of thousands for the price-blind prompt. Twenty-eight Kelly trades finished below the starting bankroll.
+- Sports is 79 of 278 and weather is 53 of 278. Contracts that share a resolution date are dependent. The intervals above resample (resolution date, category) clusters. A 0.005 Brier edge is still out of reach: the power calculation wants several thousand contracts for the app prompt and tens of thousands for the price-blind prompt. Thirty Kelly trades finished below the starting bankroll.
 - Polymarket rows use an assumed 1 cent half-spread because the history endpoint returns trades. Kalshi fees use the July 2026 taker schedule, multiplier 0.07, including on Polymarket rows only when their stored multiplier is that value. Polymarket rows in this cache use a fee multiplier of 0 and pay the assumed spread instead.
 - The prediction-market bot's in-app Brier score, once paper trades close, still infers the outcome from the sign of PnL rather than from the exchange settlement. The resolved-contract study uses the settlement.
 - The prediction-market metrics page used to call mean closed-trade PnL over its standard deviation a Sharpe ratio. The card is now "PnL mean/std". It is not an annualized return Sharpe.

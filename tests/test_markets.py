@@ -98,6 +98,53 @@ def test_kelly_book_skips_a_quote_inside_the_edge_gate_and_pays_the_fee() -> Non
     assert free["final_bankroll"] > paid["final_bankroll"] > 1.0
 
 
+def test_no_side_bet_is_sized_with_the_no_probability() -> None:
+    book = simulate_kelly_book(
+        [0.30],
+        [0],
+        [0.40],
+        [0.55],
+        [0.0],
+        kelly_fraction=0.25,
+        min_edge=0.04,
+        max_position_pct=1.0,
+    )
+    assert book["n_trades"] == 1
+    assert book["n_wins"] == 1
+    assert book["final_bankroll"] == pytest.approx(1.0 + 0.0625 * (1.0 / 0.6 - 1.0))
+
+
+def test_unresolved_bet_does_not_resize_the_next_stake() -> None:
+    kwargs = {
+        "kelly_fraction": 1.0,
+        "min_edge": 0.04,
+        "max_position_pct": 1.0,
+    }
+    immediate = simulate_kelly_book(
+        [0.9, 0.9],
+        [1, 1],
+        [0.39, 0.39],
+        [0.40, 0.40],
+        [0.0, 0.0],
+        forecast_times=[1, 2],
+        resolution_times=[1, 3],
+        **kwargs,
+    )
+    reserved = simulate_kelly_book(
+        [0.9, 0.9],
+        [1, 1],
+        [0.39, 0.39],
+        [0.40, 0.40],
+        [0.0, 0.0],
+        forecast_times=[1, 2],
+        resolution_times=[4, 5],
+        **kwargs,
+    )
+    assert immediate["n_trades"] == 2
+    assert reserved["n_trades"] == 2
+    assert reserved["final_bankroll"] < immediate["final_bankroll"]
+
+
 def test_walk_forward_probability_does_not_use_the_contract_being_scored() -> None:
     start = dt.datetime(2026, 3, 1, tzinfo=dt.UTC)
     rows = []
