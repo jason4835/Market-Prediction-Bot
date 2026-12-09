@@ -1,6 +1,9 @@
 .env
 .env.local
 uploads/
+data/markets/expand_partial.json
+data/markets/expand_failed.json
+uploads/
 data/*.db
 data/*.sqlite
 __pycache__/

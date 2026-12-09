@@ -4,9 +4,11 @@ from typing import Any
 
 import numpy as np
 
+from src.markets.balance import study_category
 from src.markets.config import MarketStudyConfig
 from src.markets.kelly import simulate_kelly_book
 from src.markets.logistic import walk_forward_probabilities
+from src.markets.report import build_forecast_study
 from src.markets.score import (
     brier_score,
     calibration_bins,
@@ -23,8 +25,12 @@ def run_market_study(
     records: list[dict[str, Any]],
     config: MarketStudyConfig,
     llm_forecasts: list[dict[str, Any]] | None = None,
+    ablation: dict[str, Any] | None = None,
+    articles: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    usable = [row for row in records if _complete(row)]
+    usable = [dict(row) for row in records if _complete(row)]
+    for row in usable:
+        row["category"] = study_category(str(row["question"]), str(row["id"]))
     post, gray = _split(usable, config)
     market_probs = np.array([float(row["yes_price"]) for row in post], dtype=float)
     outcomes = np.array([int(row["outcome"]) for row in post], dtype=float)
@@ -98,7 +104,7 @@ def run_market_study(
         "logistic": model_block,
         "claude": claude_block,
         "kelly": {
-            "note": "Trades use the shrunk probability, the ask or the no-side ask, the taker fee, and the bot's min edge, quarter Kelly, and 5 percent position cap. The coin-flip book uses the same quotes and rules with probability 0.5. Trusting the market means not trading.",
+            "note": "Trades use the shrunk probability, the ask or the no-side ask, the taker fee, and the bot's min edge, quarter Kelly, and 5 percent position cap. A no-side bet is sized with the probability of no. Open stake is marked at cost until resolution, and that outcome is not used to size a later bet. The coin-flip book uses the same quotes and rules with probability 0.5. Trusting the market means not trading.",
             "logistic_shrunk": kelly_model,
             "coin_flip": kelly_half,
             "claude_shrunk": kelly_claude,
@@ -115,6 +121,18 @@ def run_market_study(
             "claude_probabilities": [float(row["model_probability"]) for row in claude_rows],
             "claude_outcomes": [int(row["outcome"]) for row in claude_rows],
         },
+        "forecast_study": build_forecast_study(
+            post,
+            llm_forecasts or [],
+            ablation or {},
+            articles or {},
+            draws=config.bootstrap_draws,
+            seed=config.bootstrap_seed,
+            alpha=config.logistic_alpha,
+            min_train=config.min_train,
+            input_usd_per_million=3.0,
+            output_usd_per_million=15.0,
+        ),
     }
 
 
@@ -241,6 +259,11 @@ def _kelly(rows: list[dict[str, Any]], key: str, config: MarketStudyConfig) -> d
             "hit_rate": 0.0,
             "equity": [1.0],
         }
+    forecast_times = [parse_time(row["forecast_time"]) for row in rows]
+    resolution_times = [parse_time(row["resolution_time"]) for row in rows]
+    timed = all(stamp is not None for stamp in forecast_times) and all(
+        stamp is not None for stamp in resolution_times
+    )
     result = simulate_kelly_book(
         [float(row[key]) for row in rows],
         [int(row["outcome"]) for row in rows],
@@ -250,6 +273,8 @@ def _kelly(rows: list[dict[str, Any]], key: str, config: MarketStudyConfig) -> d
         kelly_fraction=config.kelly_fraction,
         min_edge=config.min_edge,
         max_position_pct=config.max_position_pct,
+        forecast_times=forecast_times if timed else None,
+        resolution_times=resolution_times if timed else None,
     )
     equity = result.pop("equity")
     result["equity"] = equity

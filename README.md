@@ -204,7 +204,7 @@ Next open: the signal is still the close. The position already held earns the ga
 
 Filling at the next open makes the rule worse, not better. QQQ barely moves, because a buy-and-hold position trades once.
 
-One-way cost, in bps, on the same test window. At 0 bps the rule's Sharpe is 0.794 and QQQ's is 0.786. At 2 bps, 0.790 against 0.786. At 5 bps, 0.784 against 0.786. At the study's 7 bps, 0.780 against 0.785. At 50 bps, 0.694 against 0.784. The rule's CAGR at 0 bps is 14.4%, against QQQ at 19.0%. CAGR never crosses.
+One-way cost, in bps, on the same test window. At 0 bps the rule's Sharpe is 0.794 and QQQ's is 0.786. At 2 bps, 0.790 against 0.786. At 5 bps, 0.784 against 0.785. At the study's 7 bps, 0.780 against 0.785. At 50 bps, 0.694 against 0.784. The rule's CAGR at 0 bps is 14.4%, against QQQ at 19.0%. CAGR never crosses.
 
 ![Test excess Sharpe against one-way cost](docs/figures/cost_sensitivity.png)
 
@@ -212,44 +212,58 @@ One-way cost, in bps, on the same test window. At 0 bps the rule's Sharpe is 0.7
 
 ## Resolved contracts
 
-The bot's probability is one call to `claude-sonnet-4-6`, the model in `config/markets.toml` and the app default. All 82 contracts that resolved after the January 2026 training-data cutoff were scored. Each prompt is the same template the app uses (`prompts/probability_estimation_prompt.md`), filled with the question, the yes price at the forecast time, and a brief. Outputs and a SHA-256 of each prompt are in `data/markets/llm_forecasts.json`. Rescoring does not call the API.
+This is a forecasting study of `claude-sonnet-4-6` on resolved Kalshi and Polymarket contracts. The scored sample is every cached contract that resolved on or after the January 2026 training-data cutoff. The price is the last quote at or before 24 hours before resolution, no older than 48 hours, between 0.05 and 0.95, volume at least 500, one contract per event. Anthropic's reliable knowledge cutoff for this model is August 2025. Contracts that resolved inside that window are cached and were not sent to Claude.
 
-Live RSS feeds cannot be rewound, so the brief is not a replay of the app's Reuters and BBC feeds. For each contract a Google News RSS query is limited to the 14 days before the forecast, and `published_before` drops anything dated after the forecast time or missing a date. That is the same filter the tests cover. 77 contracts had at least one dated article. 5 had none, and those prompts contain only the question and the price, plus the app's "no articles" brief. No ESPN scoreboard was used. A live scoreboard would be the score after the game, which is leakage.
+278 contracts resolved from 2026-02-01 through 2026-12-07. Sources: Polymarket 158, Kalshi 120. Categories: sports 79 (28.4 percent), politics 65 (23.4 percent), weather 53 (19.1 percent), other 30 (10.8 percent), macro 28 (10.1 percent), culture 12 (4.3 percent), breaking news 7 (2.5 percent), crypto 4 (1.4 percent). No category is above 30 percent. Crypto stays small because hourly Kalshi crypto contracts are not open 24 hours before they settle, so they fail the horizon filter. The same liquidity and as-of price rules are what keep them out.
 
-The other sample rules are unchanged. 96 contracts are cached, 58 Kalshi and 38 Polymarket, from 2025-08-01 through 2026-12-07. The price is the last quote at or before 24 hours before resolution, no older than 48 hours, between 0.05 and 0.95, volume at least 500, one contract per event. Anthropic's reliable knowledge cutoff for this model is August 2025, and the training-data cutoff is January 2026. 14 cached contracts fall inside that window and were not sent to Claude. The 82 that were sent resolved from 2026-02-06 through 2026-12-07. Categories: weather 37, other 17, politics 11, sports 8, macro 7, breaking news 2. Sources: Kalshi 58, Polymarket 24.
+Every arm below is scored on these same 278 contracts. The market Brier is 0.165 and the coin-flip Brier is 0.250. Market minus coin is -0.085. A cluster bootstrap that resamples (resolution date, category) groups, 2,000 draws, has a 95 percent interval of -0.119 to -0.047. A cluster-robust Diebold-Mariano statistic on the paired Brier loss is -4.33, two-sided normal p = 0.000015. The market beats 50 percent.
 
-| Forecast | Contracts | Brier | Log loss |
-| --- | ---: | ---: | ---: |
-| Claude raw | 82 | 0.195 | 0.571 |
-| Market price, 24 hours before resolution | 82 | 0.199 | 0.578 |
-| Constant 50 percent | 82 | 0.250 | 0.693 |
-| Claude shrunk toward the market | 82 | 0.197 | |
+The production arm uses `prompts/probability_estimation_prompt.md`. It shows the yes price and tells the model to anchor on that price. The other arms use one matched template. The price line is either the yes price or the word "withheld", and the instructions do not change. News is a deterministic brief built from Google News RSS headlines. The query covers the 14 days before the forecast, and any headline without a timestamp, or with a timestamp after the forecast, is dropped before the brief is written. The no-news arms use the same empty brief the app uses when no article survives. `blind_base_rate` is the price-blind news prompt with an extra instruction to start from a base rate. Self-consistency is five independent draws of the price-blind news prompt. The Messages API in the installed SDK rejects a temperature field, so every draw uses the server default. Outputs, prompt hashes, and token counts are in `data/markets/llm_forecasts.json` and `data/markets/llm_ablations.json`. `python -m src.markets` rescores the caches and does not call the API.
 
-Claude minus market Brier is -0.0036. A paired bootstrap of 2,000 resamples has a 95 percent interval of -0.021 to +0.009. The interval includes zero. The point estimate is a small improvement, and this sample does not show that Claude beats the market. Market minus coin is -0.051, interval -0.093 to -0.006, so the market does beat 50 percent. Claude's 10-bin decomposition is uncertainty 0.243, resolution 0.071, reliability 0.017.
+| Arm | What the model saw | Brier | Log loss | Minus market | 95 percent cluster interval | DM p |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| Market price |  | 0.165 | 0.498 |  |  |  |
+| Coin flip |  | 0.250 | 0.693 |  |  |  |
+| App prompt | Price shown, told to anchor, news if any | 0.186 | 0.555 | +0.021 | +0.002 to +0.039 | 0.030 |
+| Matched, price shown, news | Price shown, news if any | 0.191 | 0.577 | +0.026 | +0.006 to +0.047 | 0.008 |
+| Matched, price shown, no news | Price shown, empty brief | 0.211 | 0.637 | +0.047 | +0.022 to +0.069 | 0.000077 |
+| Matched, price withheld, news | No price, news if any | 0.285 | 0.834 | +0.120 | +0.073 to +0.164 | 9e-7 |
+| Base rate, price withheld, news | No price, news, base-rate instruction | 0.284 | 0.835 | +0.120 | +0.074 to +0.159 | 2e-7 |
+| Matched, price withheld, no news | No price, empty brief | 0.325 | 0.962 | +0.161 | +0.101 to +0.209 | 3e-8 |
 
-Weather is 37 of the 82. Those city-temperature contracts are correlated across days, and some sports rows sit in the same week. The bootstrap treats every contract as independent, so the interval is narrower than a cluster bootstrap would be.
+Positive numbers mean the model has a higher Brier than the market. The interval resamples clusters of (resolution date, category). There are 167 such clusters. The DM column is the two-sided normal p-value from a cluster-robust variance of the mean paired Brier loss. An iid DM p-value and a date-only block bootstrap are stored next to these numbers in `docs/market_results.json`.
 
-The blend uses the bot's trust rule. Base trust is 0.35, max trust is 0.85, and the sample constant is 20. Trust for a category uses only Claude forecasts whose contracts had already resolved, and Claude's own confidence. Mean confidence was 0.27 and mean trust was 0.26, so the betting probability stays close to the market. That is why the shrunk Brier is 0.197.
+Price-blind Claude is worse than the market on every price-blind arm, and worse than a coin flip. The price-blind news arm minus the coin is +0.035, cluster interval +0.002 to +0.071. Showing the price cuts the Brier from 0.285 to 0.191 when news is held fixed, and from 0.325 to 0.211 when the brief is empty. The production prompt, which shows the price and says to anchor on it, is the least bad model arm at 0.186, and its interval versus the market still sits above zero. On this sample the earlier pattern of a tiny improvement over the market does not appear. The forecasts that beat a coin flip are the ones that were allowed to see the price.
 
-Quarter Kelly, a 4 percent minimum edge, and a 5 percent position cap, charged at the ask, then placed 2 trades. One won. The paper bankroll finished at 1.13, with a worst drawdown of -3.2 percent. Two trades is not evidence of an edge. Kalshi rows pay the July 2026 taker fee `round up(0.07 * contracts * price * (1 - price))`. Polymarket rows pay no fee in this cache and an assumed 1 cent half-spread, because the history endpoint returns trades. The same rules on the earlier logistic signal still finish at 0.89 after 29 trades, and a probability of 0.5 finishes at 0.86 after 50 trades. Not trading stays at 1.00.
+Five draws of the price-blind news prompt do not repair that. The mean, the median, and the extremized aggregate (sigmoid of the mean logit) each have Brier 0.287. 236 of the 278 contracts have no measurable spread across the five draws. The other 42 have mean spread 0.030 and mean squared error 0.269, against 0.290 where the draws matched. The correlation of spread with squared error is -0.018, cluster interval -0.103 to +0.084. The slope interval also includes zero. Spread in this sample does not predict error.
 
-The API log for the 82 successful calls is 48,789 input tokens and 27,134 output tokens. At the published Sonnet 4.6 rates of $3 and $15 per million, that is about $0.55. No retry was needed. An earlier pass of 82 attempts failed in the local database before any HTTP request and was not billed. The cache field `api_calls` counts both.
+A walk-forward logistic pools the market logit and the Claude logit. It fits only on contracts that had already resolved before the forecast, with the same ridge penalty as the older category logistic and a minimum of 40 prior outcomes. 236 contracts are scored. For the price-blind news probability, the pool Brier is 0.201, the raw market on those rows is 0.171, and a market-only logistic is 0.202. Pool minus market is +0.030, cluster interval +0.006 to +0.050, cluster DM p = 0.012. Pool minus the market-only logistic is -0.001, interval -0.005 to +0.003, p = 0.55. The mean fitted coefficient on the Claude logit is 0.107 and on the market logit is 0.288. Adding the price-blind forecast does not improve on the market price.
 
-![Reliability of Claude, the market price, and the logistic](docs/figures/market_calibration.png)
+The same pool with the production-prompt probability has Brier 0.192 against the market's 0.171 (difference +0.022, interval +0.001 to +0.039, p = 0.036) and against the market-only logistic's 0.202 (difference -0.010, interval -0.014 to -0.003, p = 0.00035). The anchored probability improves a logistic that is itself worse than quoting the price, and the combination still loses to the price.
 
-![Brier differences with paired bootstrap intervals](docs/figures/market_brier_difference.png)
+Power uses the observed standard deviation of the paired Brier loss difference, a two-sided 5 percent test, and 80 percent power. For a 0.005 edge the app prompt needs about 6,514 contracts under an iid calculation and 8,215 after multiplying by its cluster design effect of 1.26. For a 0.01 edge those figures are 1,629 and 2,054. The price-blind news arm is noisier (design effect 1.97): about 26,637 and 52,360 contracts for a 0.005 edge, and 6,660 and 13,090 for a 0.01 edge. This sample is large enough to detect the gaps in the table. It is not large enough to resolve a half-point Brier edge.
+
+The article audit covers all 278 contracts. Of the relevant headlines returned by the query, 1,568 had a timestamp after the forecast and were dropped, and none were missing a timestamp. 2,557 were kept. A second pass over the cache found no kept headline whose timestamp was after the forecast. 245 contracts had at least one kept headline. 33 had none. Zero question texts matched a list of phrases that assert an outcome ("resolved yes", "the outcome was", and similar). That list does not prove a title is free of hints.
+
+Quarter Kelly on the production prompt, shrunk toward the market with the bot's trust rule, a 4 percent minimum edge, and a 5 percent position cap, placed 30 trades. 12 won. A no-side bet is sized with the probability of no. Stake is reserved until that contract resolves, so a later bet is not sized with an outcome that has not settled. The paper bankroll finished at 0.929, with a worst drawdown of 0.331. Kalshi rows pay the July 2026 taker fee. Polymarket rows pay no fee in this cache and an assumed 1 cent half-spread. Not trading stays at 1.00.
+
+Token totals in the caches, priced at the published Sonnet 4.6 rates of $3 and $15 per million, are 162,038 input and 92,284 output for the production prompt, and 1,014,579 input and 232,370 output for the other arms. The estimated spend is $8.40. The run stopped on the cache, not on the $14.50 guard.
+
+![Calibration by prompt arm](docs/figures/market_arm_calibration.png)
+
+![Brier minus the market, cluster bootstrap intervals](docs/figures/market_arm_brier.png)
 
 ![Paper bankroll after fees and the spread](docs/figures/market_kelly_pnl.png)
 
 ```bash
 python -m src.markets
-python -m src.markets --refresh
-python -m src.markets --claude
+python -m src.markets --expand
+python -m src.markets --study
 ```
 
-The first command scores the cached prices and the cached Claude outputs. `--refresh` redownloads contracts. `--claude` calls the API only for prompts whose hash is not already in the cache.
+The first command reads `data/markets/` and rewrites `docs/market_results.json` and the figures. `--expand` downloads more resolved contracts and keeps rows already in the cache. `--study` calls the API only for arm outputs that are not already cached, and it stops if the estimated spend would pass `study_budget_usd` in `config/markets.toml`.
 
-The logistic regression from the previous pass is still in `docs/market_results.json`. It is not the bot. On 56 post-cutoff contracts its Brier is 0.231 against the market's 0.196, difference +0.035, interval -0.010 to +0.076.
+The category logistic in the same results file is not the bot and not the pool above. On 249 post-cutoff contracts its Brier is 0.222 against the market, difference +0.053, iid interval +0.032 to +0.074.
 
 ## How the test is built
 
@@ -418,9 +432,9 @@ docs/market_results.json  resolved-contract metrics
 - A next-open fill lowers the test Sharpe from 0.78 to 0.73. Seven bps one way is still an assumption, not a measured spread. At zero cost the rule's Sharpe is 0.794 against QQQ's 0.786, and its CAGR is 14.4% against 19.0%.
 - Daily alpha versus QQQ has a t-stat of 1.23. Adding IEF and a 12-month timing residual does not push it past 1.39. The block length of 21 was set in advance. Regime labels are descriptive: bear means the prior year was down, and on this test those days include the rebound the filter sat out.
 - The ridge model has no edge against a forecast of zero. Publishing its coefficients is documentation of a negative result, not a feature-importance discovery.
-- Claude's edge over the market on these 82 contracts is smaller than the bootstrap noise. Weather is 37 of the 82, and those contracts are correlated, so the interval is too narrow. Two Kelly trades are not a track record.
-- Google News RSS is a stand-in for the live Reuters and BBC feeds, which cannot be rewound. Five contracts had no dated article. Claude still saw the market price, which is what the app prompt does, so part of the score is agreement with the market rather than independent information.
-- The resolved-contract bootstrap treats contracts as independent. Weather days and games in the same week are not. The interval is too narrow for that reason.
+- Price-blind Claude is worse than the market and worse than a coin flip on these 278 contracts. The production prompt shows the price and tells the model to anchor on it, and that arm is also worse than the market (Brier difference +0.021, cluster interval +0.002 to +0.039). The earlier 82-contract comparison is not the result of this sample.
+- Google News RSS is a stand-in for the live Reuters and BBC feeds, which cannot be rewound. 1,568 relevant headlines were dropped because they were timestamped after the forecast. 33 contracts had no headline left. The question-text check is a phrase list. It found no asserted outcomes, and it can miss a hint that is not on the list.
+- Sports is 79 of 278 and weather is 53 of 278. Contracts that share a resolution date are dependent. The intervals above resample (resolution date, category) clusters. A 0.005 Brier edge is still out of reach: the power calculation wants several thousand contracts for the app prompt and tens of thousands for the price-blind prompt. Thirty Kelly trades finished below the starting bankroll.
 - Polymarket rows use an assumed 1 cent half-spread because the history endpoint returns trades. Kalshi fees use the July 2026 taker schedule, multiplier 0.07, including on Polymarket rows only when their stored multiplier is that value. Polymarket rows in this cache use a fee multiplier of 0 and pay the assumed spread instead.
 - The prediction-market bot's in-app Brier score, once paper trades close, still infers the outcome from the sign of PnL rather than from the exchange settlement. The resolved-contract study uses the settlement.
 - The prediction-market metrics page used to call mean closed-trade PnL over its standard deviation a Sharpe ratio. The card is now "PnL mean/std". It is not an annualized return Sharpe.

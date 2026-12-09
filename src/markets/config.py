@@ -41,6 +41,15 @@ class MarketStudyConfig:
     results_path: Path
     figure_dir: Path
     model_id: str
+    ablation_cache_path: Path
+    article_cache_path: Path
+    study_budget_usd: float
+    consistency_k: int
+    expand_target: int
+    expand_max_share: float
+    expand_polymarket_pages: int
+    expand_kalshi_pages: int
+    expand_kalshi_series: tuple[str, ...]
 
 
 def load_market_config(path: Path | None = None) -> MarketStudyConfig:
@@ -81,4 +90,13 @@ def load_market_config(path: Path | None = None) -> MarketStudyConfig:
         results_path=root / str(payload["results_path"]),
         figure_dir=root / str(payload["figure_dir"]),
         model_id=str(payload["model_id"]),
+        ablation_cache_path=root / str(payload["ablation_cache_path"]),
+        article_cache_path=root / str(payload["article_cache_path"]),
+        study_budget_usd=float(payload["study_budget_usd"]),
+        consistency_k=int(payload["consistency_k"]),
+        expand_target=int(payload["expand_target"]),
+        expand_max_share=float(payload["expand_max_share"]),
+        expand_polymarket_pages=int(payload["expand_polymarket_pages"]),
+        expand_kalshi_pages=int(payload["expand_kalshi_pages"]),
+        expand_kalshi_series=tuple(str(item) for item in payload["expand_kalshi_series"]),
     )
